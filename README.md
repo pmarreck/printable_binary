@@ -71,6 +71,8 @@ nix develop -c ./benchmarks/benchmark-zig-opt --quick --sizes "1M"
 nix develop -c ./benchmarks/benchmark-zig-opt --impls roc,rust,wasm,ape --sizes "10M"
 ```
 
+The [February 2026 Apple M4 Max benchmark](docs/experiments/apple-m4-max-2026-02-23.md) records the median timings for the earlier Zig, Lua, and PGO builds.
+
 The Rust crate also retains an experimental in-process codec example. It excludes CLI and runtime startup costs and needs a declared Nix benchmark output before qualifying a current measurement. The separate `./bm` tag-recognition experiment uses pinned Nix artifacts and the shared profiling engine; see [the implementation guide](README_IMPLEMENTATIONS.md#tests-and-performance) for its scope and history setup.
 
 Key optimizations in the Zig core:
