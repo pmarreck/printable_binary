@@ -1,5 +1,11 @@
 #!/usr/bin/env luajit
-local buffer = require("string.buffer")
+local directory = debug.getinfo(1, 'S').source:sub(2):match('(.*/)') or './'
+local lua = directory .. '../lua/'
+local map_loaded, PrintableBinary = pcall(dofile, lua .. 'printable_binary.lua')
+if not arg then
+  if not map_loaded then error(PrintableBinary, 0) end
+  return PrintableBinary
+end
 local ffi = require("ffi")
 
 local bit = require("bit")
@@ -37,537 +43,12 @@ end
 local function json_get_string(json, key)
   return json:match('"' .. key .. '"%s*:%s*"(.-)"')
 end
--- PrintableBinary: A utility to encode/decode binary data into human-readable UTF-8
--- Module definition
-local PrintableBinary = {}
-
-local encode_map = {} -- number (0-255) -> string (UTF-8 bytes)
-local decode_map = {} -- string (UTF-8 bytes) -> number (0-255)
-local decode_trie = {}
-
-local control_names = {
-  "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL",
-  "BS", "TAB", "LF", "VT", "FF", "CR", "SO", "SI",
-  "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB",
-  "CAN", "EM", "SUB", "ESC", "FS", "GS", "RS", "US"
-}
-
-local function ascii_name(byte_val)
-  if byte_val <= 31 then
-    return control_names[byte_val + 1]
-  elseif byte_val == 32 then
-    return "SPACE"
-  elseif byte_val == 127 then
-    return "DEL"
-  elseif byte_val >= 33 and byte_val <= 126 then
-    local ch = string.char(byte_val)
-    if ch == "\\" or ch == "'" then
-      ch = "\\" .. ch
-    end
-    return "'" .. ch .. "'"
-  else
-    return string.format("0x%02X", byte_val)
-  end
-end
-
 local function json_escape(str)
   local escaped = str:gsub('[\\"]', { ['\\'] = '\\\\', ['"'] = '\\"' })
   escaped = escaped:gsub("[%z\1-\31]", function(c)
     return string.format("\\u%04X", string.byte(c))
   end)
   return escaped
-end
-
-local function csv_escape(str)
-  return '"' .. str:gsub('"', '""') .. '"'
-end
-
-local function build_mapping_entries()
-  local entries = {}
-  for byte_val = 0, 255 do
-    local mapping = encode_map[byte_val] or ""
-    entries[#entries + 1] = {
-      byte = byte_val,
-      hex = string.format("0x%02X", byte_val),
-      dec = byte_val,
-      ascii = ascii_name(byte_val),
-      mapping = mapping
-    }
-  end
-  return entries
-end
-
-function PrintableBinary.get_mappings()
-  return build_mapping_entries()
-end
-
-local function output_mappings(format)
-  local entries = PrintableBinary.get_mappings()
-  if format == "json" then
-    local fragments = {}
-    for _, entry in ipairs(entries) do
-      fragments[#fragments + 1] = string.format(
-        '{"byte":%d,"hex":"%s","dec":%d,"ascii":"%s","mapping":"%s"}',
-        entry.byte,
-        entry.hex,
-        entry.dec,
-        json_escape(entry.ascii),
-        json_escape(entry.mapping)
-      )
-    end
-    io.write("[" .. table.concat(fragments, ",") .. "]\n")
-  elseif format == "csv" then
-    io.write("byte,hex,dec,ascii,mapping\n")
-    for _, entry in ipairs(entries) do
-      io.write(string.format(
-        "%d,%s,%d,%s,%s\n",
-        entry.byte,
-        entry.hex,
-        entry.dec,
-        csv_escape(entry.ascii),
-        csv_escape(entry.mapping)
-      ))
-    end
-  else
-    io.write(string.format("%-6s %-5s %-12s %s\n", "Byte", "Dec", "ASCII", "Mapping"))
-    for _, entry in ipairs(entries) do
-      io.write(string.format("%-6s %-5d %-12s %s\n", entry.hex, entry.dec, entry.ascii, entry.mapping))
-    end
-  end
-end
-
--- Helper to define an encoding and its reverse mapping
-local function def_char(byte_val, utf8_str)
-  encode_map[byte_val] = utf8_str
-  decode_map[utf8_str] = byte_val
-  local node = decode_trie
-  for i = 1, #utf8_str do
-    local byte = utf8_str:byte(i)
-    if not node[byte] then node[byte] = {} end
-    node = node[byte]
-  end
-  node.value = byte_val
-end
-
-local function load_character_map()
-  local candidates = {}
-
-  local env_path = os.getenv("PRINTABLE_BINARY_MAP")
-  if env_path and #env_path > 0 then
-    table.insert(candidates, env_path)
-  end
-
-  local source = debug.getinfo(1, "S").source
-  if source:sub(1, 1) == '@' then
-    local script_path = source:sub(2):gsub('\\', '/')
-    local dir = script_path:match("(.*/)")
-    if dir then
-      table.insert(candidates, dir .. "character_map.txt")
-    end
-  end
-
-  table.insert(candidates, "character_map.txt")
-
-  for _, path in ipairs(candidates) do
-    local file = io.open(path, "r")
-    if file then
-      local map = {}
-      local index = 0
-      for line in file:lines() do
-        line = line:gsub("\r$", "")
-        -- skip blank and full-line `#` comments; glyph = first non-space token
-        if line ~= "" and line:sub(1, 2) ~= "##" then
-          if index >= 256 then break end
-          map[index] = line:match("^(%S+)")
-          index = index + 1
-        end
-      end
-      file:close()
-      if index == 256 then
-        return map
-      end
-    end
-  end
-
-  return nil
-end
-
-local function build_maps()
-  local map = load_character_map()
-  if not map then
-    error("Unable to load character_map.txt. Set PRINTABLE_BINARY_MAP or run from the repository root.")
-  end
-
-  for i = 0, 255 do
-    local ch = map[i]
-    if not ch then
-      error(string.format("Character map missing entry at index %d", i))
-    end
-    def_char(i, ch)
-  end
-end
-
--- Build the encoding maps when module is loaded
-local map_loaded, map_error = pcall(build_maps)
-if not map_loaded and not arg then error(map_error, 0) end
-
--- Build set of "high-confidence" glyphs for double-encode detection
--- These are glyphs unlikely to appear in normal text, signaling already-encoded data
-local high_confidence_glyphs = {}
-local function build_detection_set()
-  -- Control character glyphs (0x00-0x1F) - very unlikely in normal text
-  for byte = 0, 31 do
-    if encode_map[byte] then
-      high_confidence_glyphs[encode_map[byte]] = true
-    end
-  end
-  -- High-byte glyphs (0x80-0xFF) - Latin Extended chars specific to PB
-  for byte = 128, 255 do
-    if encode_map[byte] then
-      high_confidence_glyphs[encode_map[byte]] = true
-    end
-  end
-  -- DEL (0x7F)
-  if encode_map[127] then
-    high_confidence_glyphs[encode_map[127]] = true
-  end
-  -- Replaced ASCII glyphs (space, punctuation replacements)
-  -- These are less reliable but still useful: ␣ ǃ ˵ ♯ etc.
-  local replaced_ascii = {32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45,
-                          58, 60, 61, 62, 63, 91, 92, 93, 96, 123, 124, 125, 126}
-  for _, byte in ipairs(replaced_ascii) do
-    if encode_map[byte] then
-      high_confidence_glyphs[encode_map[byte]] = true
-    end
-  end
-end
-build_detection_set()
-
--- Detect if input appears to be already printable-binary encoded
--- Returns: is_likely_encoded (bool), confidence (float 0-1)
-function PrintableBinary.detect_double_encode(input_string, threshold)
-  threshold = threshold or 0.05  -- 5% default
-  if type(input_string) ~= "string" or #input_string == 0 then
-    return false, 0
-  end
-
-  local glyph_count = 0
-  local char_count = 0
-  local i = 1
-  local len = #input_string
-
-  while i <= len do
-    local byte = string.byte(input_string, i)
-    local char_len = 1
-
-    -- Determine UTF-8 character length
-    if byte >= 0xF0 then char_len = 4
-    elseif byte >= 0xE0 then char_len = 3
-    elseif byte >= 0xC0 then char_len = 2
-    end
-
-    -- Extract the full UTF-8 character
-    if i + char_len - 1 <= len then
-      local char = string.sub(input_string, i, i + char_len - 1)
-      char_count = char_count + 1
-      if high_confidence_glyphs[char] then
-        glyph_count = glyph_count + 1
-      end
-    end
-
-    i = i + char_len
-  end
-
-  if char_count == 0 then
-    return false, 0
-  end
-
-  local confidence = glyph_count / char_count
-  return confidence >= threshold, confidence
-end
-
--- Hexlike passthrough set: bytes that pass through as-is in hexlike mode
--- . 0-9 @ A-Z ^ _ a-z (the same bytes that are identity-mapped in the character map)
-local hexlike_passthrough = {}
-hexlike_passthrough[46] = true   -- .
-for b = 48, 57 do hexlike_passthrough[b] = true end   -- 0-9
-hexlike_passthrough[64] = true   -- @
-for b = 65, 90 do hexlike_passthrough[b] = true end   -- A-Z
-hexlike_passthrough[94] = true   -- ^
-hexlike_passthrough[95] = true   -- _
-for b = 97, 122 do hexlike_passthrough[b] = true end   -- a-z
-
--- Οχ prefix: Greek Omicron (U+039F) + Greek Chi (U+03C7) — NOT ASCII "0x"
-local OX = "\xCE\x9F\xCF\x87"
-
--- Precomputed hexlike lookup tables (built once at load) so the per-byte hot
--- loops touch a table instead of string.format / tonumber+match per byte.
--- HEX2[b]   -> the two-char uppercase hex string for byte b (encode side).
--- HEXVAL[c] -> the nibble value (0-15) for an ASCII hex-digit byte c, else nil
---              (decode side; lets us combine two nibbles with no concat/regex).
-local HEX2 = {}
-for b = 0, 255 do HEX2[b] = string.format("%02X", b) end
-local HEXVAL = {}
-for c = 0, 9 do HEXVAL[48 + c] = c end          -- '0'-'9'
-for c = 0, 5 do HEXVAL[65 + c] = 10 + c end     -- 'A'-'F'
-for c = 0, 5 do HEXVAL[97 + c] = 10 + c end     -- 'a'-'f'
-
--- Detect Οχ hex sequences in input (for cross-format warnings)
-function PrintableBinary.detect_hexlike(input_string)
-  if type(input_string) ~= "string" or #input_string == 0 then
-    return false
-  end
-  return input_string:find(OX .. "[0-9A-F][0-9A-F]") ~= nil
-end
-
--- Encode binary data to hexlike format
-function PrintableBinary.hexlike_encode(binary_data, options)
-  if type(binary_data) ~= "string" then
-    error("Input must be a string")
-  end
-
-  options = options or {}
-  local spaces_mode = options.spaces == true
-
-  -- Build effective passthrough set (space added if --spaces)
-  local pt = {}
-  for k, v in pairs(hexlike_passthrough) do pt[k] = v end
-  if spaces_mode then pt[32] = true end
-
-  -- One growable buffer instead of an accumulator table + final table.concat.
-  -- Hex output is ~3x the input at most (2 hex chars + delimiters per byte),
-  -- so size the buffer generously to avoid mid-loop growth.
-  local sbuf = buffer.new(#binary_data * 3)
-  local i = 1
-  local len = #binary_data
-  local wrote = false   -- tracks "have we emitted anything yet" (was #result > 0)
-
-  while i <= len do
-    local byte = string.byte(binary_data, i)
-
-    if pt[byte] then
-      -- Passthrough run: copy the whole run as one slice
-      local run_start = i
-      while i <= len and pt[string.byte(binary_data, i)] do
-        i = i + 1
-      end
-      sbuf:put(string.sub(binary_data, run_start, i - 1))
-      wrote = true
-    else
-      -- Non-passthrough run: emit Οχ then per-byte hex via the precomputed LUT
-      -- Delimiter space before Οχ (unless at start of output)
-      if wrote then sbuf:put(" ") end
-      sbuf:put(OX)
-      while i <= len and not pt[string.byte(binary_data, i)] do
-        sbuf:put(HEX2[string.byte(binary_data, i)])
-        i = i + 1
-      end
-      wrote = true
-      -- Delimiter space after hex run (unless at end of output)
-      if i <= len then
-        sbuf:put(" ")
-      end
-    end
-  end
-
-  return sbuf:tostring()
-end
-
--- Decode hexlike format back to binary
-function PrintableBinary.hexlike_decode(printable_string, options)
-  if type(printable_string) ~= "string" then
-    error("Input must be a string")
-  end
-
-  options = options or {}
-  local len = #printable_string
-  local found_hex = false
-
-  -- Decode shrinks (each hex pair -> 1 byte, passthrough char -> 1 byte, Οχ and
-  -- spaces drop out), so output never exceeds the input length. Reserve once and
-  -- write bytes straight into the buffer via FFI — no per-byte string.char alloc,
-  -- no accumulator table, no final concat. The hex pairs combine two nibble
-  -- lookups (HEXVAL) instead of substring + match + tonumber(h1..h2,16).
-  local out_cap = len
-  if out_cap < 1 then out_cap = 1 end
-  local dbuf = buffer.new(out_cap)
-  local dptr = dbuf:reserve(out_cap)
-  local dn = 0
-  local i = 1
-
-  while i <= len do
-    -- Check for Οχ (possibly preceded by delimiter space)
-    local at_ox = false
-
-    if i + 3 <= len and printable_string:sub(i, i + 3) == OX then
-      at_ox = true
-    elseif i + 4 <= len and printable_string:sub(i, i) == " "
-           and printable_string:sub(i + 1, i + 4) == OX then
-      i = i + 1  -- consume delimiter space
-      at_ox = true
-    end
-
-    if at_ox then
-      found_hex = true
-      i = i + 4  -- skip past Οχ
-      -- Read uppercase hex pairs
-      while i + 1 <= len do
-        local n1 = HEXVAL[string.byte(printable_string, i)]
-        local n2 = HEXVAL[string.byte(printable_string, i + 1)]
-        if n1 and n2 then
-          dptr[dn] = n1 * 16 + n2
-          dn = dn + 1
-          i = i + 2
-        else
-          break
-        end
-      end
-      -- Consume trailing delimiter space (if present)
-      if i <= len and string.byte(printable_string, i) == 32 then
-        i = i + 1
-      end
-    else
-      -- Passthrough byte
-      dptr[dn] = string.byte(printable_string, i)
-      dn = dn + 1
-      i = i + 1
-    end
-  end
-
-  dbuf:commit(dn)
-  return dbuf:tostring(), found_hex
-end
-
--- Encode binary data to printable UTF-8
-function PrintableBinary.encode(binary_data, options)
-  if type(binary_data) ~= "string" then
-    error("Input must be a string")
-  end
-
-  options = options or {}
-  local spaces_mode = options.spaces == true
-  local tabs_mode = options.tabs == true
-  local crlf_mode = options.crlf == true
-  local preserve_chars = options.preserve or ""
-  local sbuf = buffer.new(#binary_data * 2)
-
-  -- Build a lookup table for preserved characters
-  local preserve_set = {}
-  for i = 1, #preserve_chars do
-    preserve_set[string.byte(preserve_chars, i)] = true
-  end
-
-  for i = 1, #binary_data do
-    local byte = string.byte(binary_data, i)
-
-    -- Check preservation modes (string.char only when a byte is preserved literally)
-    if spaces_mode and byte == 32 then
-      sbuf:put(" ")
-    elseif tabs_mode and byte == 9 then
-      sbuf:put("\t")
-    elseif crlf_mode and (byte == 10 or byte == 13) then
-      sbuf:put(string.char(byte))
-    elseif preserve_set[byte] then
-      sbuf:put(string.char(byte))
-    else
-      sbuf:put(encode_map[byte])
-    end
-  end
-
-  return sbuf:tostring()
-end
-
--- Decode printable UTF-8 back to binary
-local function warn_spaces_after_newline(str, emit)
-  if str:match("\r\n  +") or str:match("\n  +") or str:match("\r  +") then
-    local message = "Warning: spaces after newline are treated as data in --spaces mode\n"
-    if emit then emit(message) else io.stderr:write(message) end
-  end
-end
-
--- Helper: determine UTF-8 character length from leading byte
-local function utf8_char_length(byte)
-  if byte < 0x80 then return 1       -- 0xxxxxxx (ASCII)
-  elseif byte < 0xC0 then return 1   -- 10xxxxxx (continuation, treat as 1)
-  elseif byte < 0xE0 then return 2   -- 110xxxxx
-  elseif byte < 0xF0 then return 3   -- 1110xxxx
-  else return 4                       -- 11110xxx
-  end
-end
-
-function PrintableBinary.decode(printable_string, options)
-  local output = PrintableBinary.decode_report(printable_string, options)
-  return output
-end
-
--- The callback borrows input through event.input and the one-based input_start;
--- it may throw to abort immediately. No copied spans or event lists are kept.
-function PrintableBinary.decode_report(printable_string, options, emit)
-  if type(printable_string) ~= "string" then
-    error("Input must be a string")
-  end
-
-  options = options or {}
-  local spaces_mode = options.spaces == true
-  local strip_whitespace = options.strip_whitespace == true and not options.skip_clean
-  local warn_on_indent = options.warn_on_indent == true
-
-  if spaces_mode and warn_on_indent then
-    warn_spaces_after_newline(printable_string)
-  end
-  local base = options.input_offset or 0
-  if type(base) ~= 'number' or base < 0 or base % 1 ~= 0 or base + #printable_string > 9007199254740991 then
-    error('Input offset must be a nonnegative safe integer')
-  end
-  if emit ~= nil and type(emit) ~= 'function' then error('Diagnostic callback must be a function') end
-  local out_cap = #printable_string
-  if out_cap < 1 then out_cap = 1 end
-  local dbuf = buffer.new(out_cap)
-  local dptr = dbuf:reserve(out_cap)
-  local dn = 0
-  local i = 1
-  local s_len = #printable_string
-  local invalid_start, invalid_output
-  local summary = {invalid_events = 0, invalid_bytes = 0}
-  local function close_event()
-    if not invalid_start then return end
-    local length = i - invalid_start
-    if emit then emit({type = 'error', input_offset = base + invalid_start - 1,
-      output_offset = invalid_output, input_length = length, output_length = dn - invalid_output,
-      input = printable_string, input_start = invalid_start}) end
-    summary.invalid_events = summary.invalid_events + 1
-    summary.invalid_bytes = summary.invalid_bytes + length
-    invalid_start = nil
-  end
-  while i <= s_len do
-    local byte = printable_string:byte(i)
-    local ignored = strip_whitespace and (byte == 32 or byte == 9 or byte == 13 or byte == 10)
-      and not (spaces_mode and byte == 32)
-    local value, length
-    if spaces_mode and byte == 32 then value, length = 32, 1
-    elseif not ignored then
-      local node = decode_trie
-      local next_pos = i
-      while next_pos <= s_len do
-        node = node[printable_string:byte(next_pos)]
-        if not node then break end
-        if node.value ~= nil then value, length = node.value, next_pos - i + 1 end
-        next_pos = next_pos + 1
-      end
-    end
-    if ignored or length then
-      close_event()
-      if ignored then i = i + 1
-      else dptr[dn] = value; dn = dn + 1; i = i + length end
-    else
-      if not invalid_start then invalid_start, invalid_output = i, dn end
-      dptr[dn] = byte; dn = dn + 1; i = i + 1
-    end
-  end
-  close_event()
-  dbuf:commit(dn)
-  local result = dbuf:tostring()
-  return result, summary
 end
 
 -- If running as a script rather than being required as a module
@@ -624,7 +105,7 @@ if arg then
         event.input_offset, event.output_offset, event.input_length, event.output_length))
     else
       checked_write(real_io.stderr, string.format(
-        'Invalid input: input_offset=%d output_offset=%d input_length=%d output_length=%d hex=',
+        'Error: invalid encoded input input_offset=%d output_offset=%d input_length=%d output_length=%d hex=',
         event.input_offset, event.output_offset, event.input_length, event.output_length))
     end
     -- Fixed-size formatting chunks borrow the original input by index.
@@ -639,7 +120,7 @@ if arg then
     checked_flush(real_io.stderr)
   end
   local function main()
-  if not map_loaded then error(map_error, 0) end
+  if not map_loaded then error(PrintableBinary, 0) end
   -- Scope checked stream adapters to the CLI. Library users keep their own I/O.
   local io = setmetatable({
     stderr = {write = function(self, ...)
@@ -671,78 +152,6 @@ if arg then
   end
   local debug_build = false
   if debug_build and not ndjson_stderr then io.stderr:write("\27[33mDEBUG BUILD!\27[0m\n") end
-  local function print_usage()
-    local progname = arg[0] or "printable-binary"
-
-    io.stderr:write("PrintableBinary - Encode binary data as printable UTF-8 and decode it back\n\n")
-    io.stderr:write("Usage: " .. progname .. " [options] [file]\n")
-    io.stderr:write("Options:\n")
-    io.stderr:write("  -d, --decode     Decode mode (default is encode mode)\n")
-    io.stderr:write("  -p, --passthrough                  Pass input to stdout unchanged, send encoded data to stderr\n")
-    io.stderr:write("\n")
-    io.stderr:write("Encoding modes:\n")
-    io.stderr:write("  -X, --hexlike    Hexlike mode: passthrough ASCII stays as-is, all other bytes\n")
-    io.stderr:write("  -C, --container  Container mode: encode a file to a self-verifying .pbf.json\n")
-    io.stderr:write("                   (keeps filename + crc32). With -d, decode a container back.\n")
-    io.stderr:write("                   shown as uppercase hex runs prefixed by Οχ (Greek Omicron+Chi,\n")
-    io.stderr:write("                   NOT ASCII 0x — beware when copying hex for other purposes).\n")
-    io.stderr:write("                   Use with -d to decode hexlike-encoded data back to binary.\n")
-    io.stderr:write("\n")
-    io.stderr:write("Encode options (preserve literal characters instead of encoding them):\n")
-    io.stderr:write("  -s, --spaces, --preserve-spaces    Preserve literal spaces\n")
-    io.stderr:write("  -t, --tabs, --preserve-tabs        Preserve literal tabs\n")
-    io.stderr:write("  -n, --crlf, --preserve-newlines    Preserve literal CR/LF\n")
-    io.stderr:write("  -w, --preserve-whitespace          Preserve all whitespace (spaces, tabs, CR/LF)\n")
-    io.stderr:write("  -P, --preserve <chars>             Preserve specific characters (e.g., -P '!\"')\n")
-    io.stderr:write("  --no-double-encode-check           Skip detection of already-encoded input\n")
-    io.stderr:write("\n")
-    io.stderr:write("Range options (select byte range from input before processing):\n")
-    io.stderr:write("  --range X-Y              Byte range, 0-indexed inclusive (e.g., --range 0-9)\n")
-    io.stderr:write("  --start X                Start offset (negative = from end, like xxd -s)\n")
-    io.stderr:write("  --end Y                  End offset (inclusive)\n")
-    io.stderr:write("  X-Y (positional)         Shorthand for --range X-Y\n")
-    io.stderr:write("  Hex offsets supported: --range 0x0A-0xFF\n")
-    io.stderr:write("  Omitted bounds: --range -9 (first 10 bytes), --range 10- (byte 10 to EOF)\n")
-    io.stderr:write("\n")
-    io.stderr:write("Decode options:\n")
-    io.stderr:write("  -S, --strip-whitespace   Ignore transport whitespace without joining glyph fragments\n")
-    io.stderr:write("  --strict                Report invalid decode input without emitting payload\n")
-    io.stderr:write("  --ndjson-stderr          Emit JSON error events and a final summary on stderr\n")
-    io.stderr:write("\n")
-    io.stderr:write("Output options:\n")
-    io.stderr:write("  -f[=NxM], --format[=NxM]   Format output in groups\n")
-    io.stderr:write("                              Default: 8x10 (groups of 8 chars, 10 groups per line)\n")
-    io.stderr:write("  --mappings                 Show the current byte-to-character mapping table\n")
-    io.stderr:write("  --mappings-json            Output mappings as JSON\n")
-    io.stderr:write("  --mappings-csv             Output mappings as CSV\n")
-    io.stderr:write("      --about                Print version and execution platform\n")
-    io.stderr:write("  -h, --help                 Show this help\n")
-    io.stderr:write("\n")
-    io.stderr:write("Short flags can be combined: -stn is equivalent to -s -t -n\n")
-    io.stderr:write("\n")
-    io.stderr:write("If no file is specified, input is read from stdin.\n")
-    io.stderr:write("Output is written to stdout, unless --passthrough is used.\n\n")
-    io.stderr:write("PrintableBinary encodes every byte into visible, but clearly related, glyphs.\n")
-    io.stderr:write("Examples: SPACE→␣, TAB→⇥, CR→⏎, LF→↧, single quote→ʼ, double quote→˵, backslash→⧷.\n\n")
-    io.stderr:write("Decode behavior: Unrecognized characters pass through unchanged (idempotent).\n")
-    io.stderr:write("Use --strip-whitespace for block-formatted encoded data with whitespace separators.\n\n")
-    io.stderr:write("When --passthrough is used:\n")
-    io.stderr:write("  - Original binary data is passed unchanged to stdout\n")
-    io.stderr:write("  - Encoded representation is sent to stderr\n")
-    io.stderr:write("  - This allows using the tool in pipelines to monitor binary data\n\n")
-    io.stderr:write("Environment variables:\n")
-    io.stderr:write("  PRINTABLE_BINARY_MAP        Override character map lookup path\n")
-    io.stderr:write("  PRINTABLE_BINARY_MUTE_STATS Set to 1/true/yes to suppress stderr stats\n\n")
-    io.stderr:write("Examples:\n")
-    io.stderr:write("  " .. progname .. " binary_file               # Encode binary to UTF-8\n")
-    io.stderr:write("  " .. progname .. " -d encoded_file           # Decode UTF-8 to binary\n")
-    io.stderr:write("  " .. progname .. " -d -S encoded_file        # Decode, stripping whitespace first\n")
-    io.stderr:write("  " .. progname .. " -stn binary_file          # Encode, preserving all whitespace\n")
-    io.stderr:write("  " .. progname .. " -p '!\"' binary_file       # Encode, preserving ! and \"\n")
-    io.stderr:write("  " .. progname .. " -f=4x10 binary_file       # Encode with formatting\n")
-    io.stderr:write("  " .. progname .. " --passthrough file | tool # Monitor binary stream\n")
-  end
-
   local function debug_print(msg)
     if os.getenv("DEBUG") and not ndjson_stderr then
       io.stderr:write(msg .. "\n")
@@ -793,10 +202,10 @@ if arg then
   -- non-POSIX LuaJIT host where gettimeofday is unavailable.
   local now_seconds = os.clock
   if ffi.os ~= "Windows" then
-    local cdef_ok = pcall(ffi.cdef, [[
+    local cdef_ok = pcall(ffi.cdef, [=[
       struct timeval { long tv_sec; long tv_usec; };
       int gettimeofday(struct timeval *tv, void *tz);
-    ]])
+    ]=])
     if cdef_ok then
       local tv = ffi.new("struct timeval[1]")
       now_seconds = function()
@@ -818,317 +227,31 @@ if arg then
   end
 
   -- Main program
-  if #arg == 0 then
-    -- Check if stdin is a terminal
-    local isatty = false
-    local status, result = pcall(function() return io.stdin:isatty() end)
-    if status and result then
-      isatty = true
-    end
-
-    if isatty then
-      print_usage()
-      os.exit(0)
-    end
-  end
-
-  -- Command line argument parsing
-  local decode_mode = false
-  local format_mode = false
-  local file_path = nil
-  local format_spec = nil
-  local passthrough_mode = false
-  local spaces_mode = false
-  local tabs_mode = false
-  local crlf_mode = false
-  local strip_whitespace = false
-  local preserve_chars = ""
-  local skip_double_encode_check = false
-  local hexlike_mode = false
-  local container_mode = false
-  local strict = false
-  local range_start = nil  -- nil means not set
-  local range_end = nil    -- nil means not set
-
-  -- Parse a range value (supports hex 0x prefix and decimal)
-  local function parse_range_value(s)
-    if not s or s == "" then return nil end
-    if not s:match('^0[xX]%x+$') and not s:match('^%-?%d+$') then return nil end
-    local value = tonumber(s)
-    if not value or value % 1 ~= 0 or math.abs(value) > 9007199254740991 then return nil end
-    return value
-  end
-
-  -- Parse a range spec like "X-Y", "-Y", "X-", or "X"
-  -- In --range form, hyphen is separator (no negatives)
-  local function parse_range_spec(spec)
-    -- Find the separator hyphen
-    -- Could be "0x0A-0xFF" so we need to find the right hyphen
-    -- Strategy: find first hyphen that is not inside a 0x prefix
-    local start_str, end_str
-    -- Try to match patterns
-    if spec:match("^(0[xX]%x+)%-(.*)$") then
-      start_str, end_str = spec:match("^(0[xX]%x+)%-(.*)$")
-    elseif spec:match("^(%d+)%-(.*)$") then
-      start_str, end_str = spec:match("^(%d+)%-(.*)$")
-    elseif spec:match("^%-(.+)$") then
-      -- "-Y" form (omitted start)
-      start_str = nil
-      end_str = spec:match("^%-(.+)$")
-    else
-      -- Could be just a number (error)
-      io.stderr:write("Error: Invalid range specification: " .. spec .. "\n")
-      os.exit(1)
-    end
-
-    local s = start_str and parse_range_value(start_str) or nil
-    local e = end_str and end_str ~= "" and parse_range_value(end_str) or nil
-    if start_str and s == nil or end_str and end_str ~= '' and e == nil then
-      error('Invalid byte range: ' .. spec, 0)
-    end
-
-    return s, e
-  end
-
-  -- Check if a string looks like a positional range (e.g., "5-9", "0x0A-0xFF")
-  local function is_positional_range(s)
-    return s:match("^(0[xX]%x+%-%S*)$") or s:match("^(%d+%-%S*)$")
-  end
-
-  -- Default formatting groups
-  local format_group = 8
-  local format_groups_per_line = 10
-  local mappings_mode = nil
-
-  -- Helper to process a single short flag character
-  local function process_short_flag(flag, get_next_arg)
-    if flag == "h" then
-      print_usage()
-      os.exit(0)
-    elseif flag == "d" then
-      decode_mode = true
-    elseif flag == "s" then
-      spaces_mode = true
-    elseif flag == "t" then
-      tabs_mode = true
-    elseif flag == "n" then
-      crlf_mode = true
-    elseif flag == "w" then
-      spaces_mode = true
-      tabs_mode = true
-      crlf_mode = true
-    elseif flag == "S" then
-      strip_whitespace = true
-    elseif flag == "p" then
-      passthrough_mode = true
-    elseif flag == "P" then
-      local next_arg = get_next_arg()
-      if not next_arg then
-        io.stderr:write("Error: -P requires an argument\n")
-        os.exit(1)
-      end
-      preserve_chars = next_arg
-      return true  -- consumed next argument
-    elseif flag == "X" then
-      hexlike_mode = true
-    elseif flag == "C" then
-      container_mode = true
-    elseif flag == "f" then
-      format_mode = true
-    else
-      io.stderr:write("Unknown flag: -" .. flag .. "\n")
-      print_usage()
-      os.exit(1)
-    end
-    return false  -- did not consume next argument
-  end
-
-  local i = 1
-  while i <= #arg do
-    local current_arg = arg[i]
-
-    if current_arg == "--help" or current_arg == "-h" then
-      print_usage()
-      os.exit(0)
-    elseif current_arg == "--about" then
-      local os_name = ({ Linux = "linux", OSX = "macos", Windows = "mswin" })[jit.os]
-      local arch = ({ x64 = "amd64", arm64 = "arm64" })[jit.arch]
-      if not os_name or not arch or (os_name == "macos" and arch ~= "arm64") then
-        io.stderr:write("Unsupported execution platform\n")
-        os.exit(1)
-      end
-      io.write("printable-binary 1.0.0 (LuaJIT) Encode bytes as printable UTF-8; PF=" .. os_name .. "-" .. arch .. "\n")
-      os.exit(0)
-    elseif current_arg == "--decode" then
-      decode_mode = true
-    elseif current_arg == "--strict" then
-      strict = true
-    elseif current_arg == "--ndjson-stderr" then
-      -- Pre-scanned so diagnostics are structured regardless of argument order.
-    elseif current_arg == "--passthrough" then
-      passthrough_mode = true
-    elseif current_arg == "--spaces" or current_arg == "--preserve-spaces" then
-      spaces_mode = true
-    elseif current_arg == "--tabs" or current_arg == "--preserve-tabs" then
-      tabs_mode = true
-    elseif current_arg == "--crlf" or current_arg == "--preserve-newlines" then
-      crlf_mode = true
-    elseif current_arg == "--preserve-whitespace" then
-      spaces_mode = true
-      tabs_mode = true
-      crlf_mode = true
-    elseif current_arg == "--strip-whitespace" then
-      strip_whitespace = true
-    elseif current_arg == "--hexlike" then
-      hexlike_mode = true
-    elseif current_arg == "--container" then
-      container_mode = true
-    elseif current_arg == "--no-double-encode-check" then
-      skip_double_encode_check = true
-    elseif current_arg == "--range" then
-      i = i + 1
-      if not arg[i] then
-        io.stderr:write("Error: --range requires an argument\n")
-        os.exit(1)
-      end
-      local s, e = parse_range_spec(arg[i])
-      if s then range_start = s end
-      if e then range_end = e end
-    elseif current_arg == "--start" then
-      i = i + 1
-      if not arg[i] then
-        io.stderr:write("Error: --start requires an argument\n")
-        os.exit(1)
-      end
-      range_start = parse_range_value(arg[i])
-      if not range_start then
-        io.stderr:write("Error: --start value must be a number\n")
-        os.exit(1)
-      end
-    elseif current_arg == "--end" then
-      i = i + 1
-      if not arg[i] then
-        io.stderr:write("Error: --end requires an argument\n")
-        os.exit(1)
-      end
-      range_end = parse_range_value(arg[i])
-      if not range_end then
-        io.stderr:write("Error: --end value must be a number\n")
-        os.exit(1)
-      end
-    elseif current_arg:match("^%-%-preserve=") then
-      preserve_chars = current_arg:match("^%-%-preserve=(.*)")
-    elseif current_arg == "--preserve" then
-      i = i + 1
-      if not arg[i] then
-        io.stderr:write("Error: --preserve requires an argument\n")
-        os.exit(1)
-      end
-      preserve_chars = arg[i]
-    elseif current_arg == "--format" then
-      format_mode = true
-    elseif current_arg:match("^%-f=") then
-      format_mode = true
-      format_spec = current_arg:match("^%-f=(.*)")
-      if format_spec then
-        local group, groups_per_line = format_spec:match("^([1-9]%d*)x([1-9]%d*)$")
-        if group and groups_per_line then
-          format_group = tonumber(group)
-          format_groups_per_line = tonumber(groups_per_line)
-        else
-          io.stderr:write("Invalid format specification: " .. format_spec .. "\n")
-          io.stderr:write("Expected format like: -f=8x10 (groups of 8 chars, 10 groups per line)\n")
-          print_usage()
-          os.exit(1)
-        end
-      end
-    elseif current_arg:match("^%-%-format=") then
-      format_mode = true
-      format_spec = current_arg:match("^%-%-format=(.*)")
-      if format_spec then
-        local group, groups_per_line = format_spec:match("^([1-9]%d*)x([1-9]%d*)$")
-        if group and groups_per_line then
-          format_group = tonumber(group)
-          format_groups_per_line = tonumber(groups_per_line)
-        else
-          io.stderr:write("Invalid format specification: " .. format_spec .. "\n")
-          io.stderr:write("Expected format like: -f=8x10 (groups of 8 chars, 10 groups per line)\n")
-          print_usage()
-          os.exit(1)
-        end
-      end
-    elseif current_arg == "--mappings" then
-      if mappings_mode and mappings_mode ~= "table" then
-        io.stderr:write("Only one mappings output mode can be specified\n")
-        os.exit(1)
-      end
-      mappings_mode = "table"
-    elseif current_arg == "--mappings-json" then
-      if mappings_mode and mappings_mode ~= "json" then
-        io.stderr:write("Only one mappings output mode can be specified\n")
-        os.exit(1)
-      end
-      mappings_mode = "json"
-    elseif current_arg == "--mappings-csv" then
-      if mappings_mode and mappings_mode ~= "csv" then
-        io.stderr:write("Only one mappings output mode can be specified\n")
-        os.exit(1)
-      end
-      mappings_mode = "csv"
-    elseif current_arg:match("^%-[^-]") then
-      -- Combined short flags like -stn or single flags like -d
-      local flags = current_arg:sub(2)
-      local j = 1
-      while j <= #flags do
-        local flag = flags:sub(j, j)
-        local consumed = process_short_flag(flag, function()
-          -- Check if there's more in this arg group or need next arg
-          if j < #flags then
-            -- Rest of this arg is the value
-            local val = flags:sub(j + 1)
-            j = #flags  -- skip rest
-            return val
-          else
-            -- Need next argument
-            i = i + 1
-            return arg[i]
-          end
-        end)
-        if consumed and j < #flags then
-          break  -- already consumed rest of flags as argument
-        end
-        j = j + 1
-      end
-    elseif not file_path and not current_arg:match("^%-") then
-      -- Check if this is a positional range like "5-9" or "0x0A-0xFF"
-      if is_positional_range(current_arg) then
-        local s, e = parse_range_spec(current_arg)
-        if s then range_start = s end
-        if e then range_end = e end
-      else
-        file_path = current_arg
-      end
-    else
-      io.stderr:write("Unknown option: " .. current_arg .. "\n")
-      print_usage()
-      os.exit(1)
-    end
-    i = i + 1
-  end
-
-  if strict and not decode_mode then error('--strict requires --decode', 0) end
-  if format_group > 9007199254740991 or format_groups_per_line > 9007199254740991 then
-    error('Format dimensions must be positive safe integers', 0)
-  end
-  if (strict or ndjson_stderr) and (hexlike_mode or container_mode) then
-    error('--strict/--ndjson-stderr are supported only in bytewise mode, not --hexlike/--container', 0)
-  end
-  if ndjson_stderr and (mappings_mode or passthrough_mode and not decode_mode) then
-    error('--ndjson-stderr cannot be combined with mappings or encode --passthrough', 0)
-  end
-  if mappings_mode then
-    output_mappings(mappings_mode)
-    os.exit(0)
+  local options = dofile(lua .. "pb_options.lua")(arg, io, os, ndjson_stderr, PrintableBinary, json_escape)
+  local decode_mode = options.decode_mode
+  local format_mode = options.format_mode
+  local file_path = options.file_path
+  local passthrough_mode = options.passthrough_mode
+  local spaces_mode = options.spaces_mode
+  local tabs_mode = options.tabs_mode
+  local crlf_mode = options.crlf_mode
+  local strip_whitespace = options.strip_whitespace
+  local preserve_chars = options.preserve_chars
+  local skip_double_encode_check = options.skip_double_encode_check
+  local hexlike_mode = options.hexlike_mode
+  local container_mode = options.container_mode
+  local strict = options.strict
+  local range_start = options.range_start
+  local range_end = options.range_end
+  local format_group = options.format_group
+  local format_groups_per_line = options.format_groups_per_line
+  local textual = options.textual
+  local untagged = options.untagged
+  local raw_input = options.raw_input
+  local decode_auto = options.decode_auto
+  local encode_map = {}
+  if format_mode or container_mode then
+    for _, item in ipairs(PrintableBinary.get_mappings()) do encode_map[item.byte] = item.mapping end
   end
 
   -- Measure the user-visible pipeline: input read, codec work, and output write.
@@ -1136,7 +259,7 @@ if arg then
 
   -- Read input data
   local input_data
-  if file_path then
+  if file_path and file_path ~= '-' then
     input_data = read_file(file_path)
   else
     input_data = read_stdin()
@@ -1277,16 +400,17 @@ if arg then
       end
     else
       if spaces_mode then
-        warn_spaces_after_newline(input_data, function(message) io.stderr:write(message) end)
+        PrintableBinary.warn_spaces_after_newline(input_data, function(message) io.stderr:write(message) end)
       end
 
       -- Warn if hexlike encoding detected in regular PB decode
-      if PrintableBinary.detect_hexlike(input_data) then
+      if not textual and not decode_auto and PrintableBinary.detect_hexlike(input_data) then
         io.stderr:write("Warning: input appears to contain hexlike (Οχ) encoding; use --hexlike -d to decode\n")
       end
 
       -- Decode with options (strip_whitespace controls whether whitespace is removed)
       output, summary = PrintableBinary.decode_report(input_data, {
+        textual = textual, untagged = untagged, decode_auto = decode_auto,
         spaces = spaces_mode,
         strip_whitespace = strip_whitespace,
         input_offset = input_offset,
@@ -1309,7 +433,7 @@ if arg then
     output_already_written = true
   else
     -- Check for double-encoding (unless disabled)
-    if not skip_double_encode_check then
+    if not textual and not skip_double_encode_check then
       local is_likely_encoded, confidence = PrintableBinary.detect_double_encode(input_data)
       if is_likely_encoded then
         io.stderr:write(string.format(
@@ -1331,6 +455,7 @@ if arg then
       })
     else
       output = PrintableBinary.encode(input_data, {
+        textual = textual, untagged = untagged, guard = not raw_input,
         spaces = spaces_mode,
         tabs = tabs_mode,
         crlf = crlf_mode,
@@ -1448,5 +573,3 @@ if arg then
   end
   real_os.exit(result or 0)
 end
-
-return PrintableBinary

@@ -179,12 +179,21 @@
           <span class="fo-title">Output format</span>
           <label>
             <input type="radio" name="encfmt" value="text" checked>
-            <span>Plain text (<code>.pbt</code>)<br><span class="fo-note">Just the encoded glyphs — paste anywhere.</span></span>
+            <span>Bytewise (<code>.pbt</code>)<br><span class="fo-note">One glyph per byte, no tag.</span></span>
+          </label>
+          <label>
+            <input type="radio" name="encfmt" value="textual">
+            <span>Textual v1<br><span class="fo-note">Keep readable Unicode and spaces. Add a mode tag.</span></span>
+          </label>
+          <label>
+            <input type="radio" name="encfmt" value="payload">
+            <span>Untagged textual v1<br><span class="fo-note">Choose this mode explicitly when decoding.</span></span>
           </label>
           <label>
             <input type="radio" name="encfmt" value="container">
             <span><code>.pbf.json</code> container<br><span class="fo-note">Keeps the filename, modified date &amp; a self-check (CRC-32) so Decode can restore the original file exactly.</span></span>
           </label>
+          <label><input type="checkbox" id="rawInput"> Allow literal leading tags in tagged textual input</label>
         </div>
 
         <div class="output-section">
@@ -205,13 +214,24 @@
 
       <!-- ============================ DECODE ============================ -->
       <section class="panel" id="decodePanel" role="tabpanel" hidden>
+        <div class="format-option">
+          <label>Input format
+            <select id="decodeMode">
+              <option value="auto">Auto (tag, container or legacy bytewise)</option>
+              <option value="bytewise">Untagged bytewise</option>
+              <option value="textual">Tagged textual v1</option>
+              <option value="payload">Untagged textual v1</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="strictDecode"> Strict: reject invalid input instead of recovering</label>
+        </div>
         <textarea id="decodeInput" placeholder="Paste printable-binary text, or a whole .pbf.json container ({&quot;format&quot;:&quot;printable-binary-file&quot;,…}) here…"></textarea>
         <div class="or-sep">or drop a file</div>
         <div class="dropzone" id="decodeDropzone">
           <input type="file" id="decodeFileInput" style="display: none;" accept="*/*">
           <div class="dropzone-icon">📥</div>
           <div class="dropzone-text">Drop a .pbt or .pbf.json file here or click to browse</div>
-          <div class="dropzone-subtext">It auto-detects a container vs. raw printable-binary</div>
+          <div class="dropzone-subtext">Files are decoded from their original bytes. Editing the preview uses the edited text instead.</div>
         </div>
 
         <div class="button-group">
@@ -239,6 +259,8 @@
     import PrintableBinary from './printable_binary.js';
 
     let encoder = null;
+    let sourceFile = null, wire = null;
+    let encoding = 0, reading = 0;
     let mode = 'encode';
 
     const $ = (id) => document.getElementById(id);
@@ -325,6 +347,11 @@
 
     async function handleEncodeFile(file) {
       if (!file) return;
+      const current = ++encoding;
+      sourceFile = file;
+      encCopyBtn.disabled = encDownloadBtn.disabled = true;
+      delete encCopyBtn.payload; delete encDownloadBtn.payload;
+      errorMessage.classList.remove('visible');
       if (!encoder) { showError('Character map is still loading. Please wait and try again.'); return; }
       if (file.size > MAX_FILE_SIZE) { showError(`File is too large. Maximum size is ${formatFileSize(MAX_FILE_SIZE)}.`); return; }
 
@@ -340,6 +367,7 @@
         if (fmt === 'container') {
           updateProgress(40);
           const bytes = new Uint8Array(await file.arrayBuffer());
+          if (current !== encoding) return;
           const container = encoder.encodeToContainer(bytes, { filename: file.name, modified_ms: file.lastModified, mime: file.type || undefined });
           const json = JSON.stringify(container, null, 2);
           updateProgress(100);
@@ -353,8 +381,19 @@
           encClearBtn.disabled = false;
         } else {
           let encoded;
-          if (file.size > 10 * 1024 * 1024) encoded = await processFileInChunks(file);
-          else { updateProgress(50); encoded = encoder.encode(new Uint8Array(await file.arrayBuffer())); updateProgress(100); }
+          if (fmt === 'text' && file.size > 10 * 1024 * 1024) encoded = await processFileInChunks(file);
+          else {
+            // Textual UTF-8 source units may straddle arbitrary file slices.
+            updateProgress(50);
+            const input = new Uint8Array(await file.arrayBuffer());
+            if (current !== encoding) return;
+            if (fmt === 'textual' && !$('rawInput').checked && encoder.hasLeadingTag(input)) {
+              throw new Error('Input starts with a reserved tag. Enable “Allow literal leading tags” to encode it.');
+            }
+            encoded = encoder.encode(input, { textual: fmt !== 'text', untagged: fmt === 'payload' });
+            updateProgress(100);
+          }
+          if (current !== encoding) return;
           const dur = ((performance.now() - start) / 1000).toFixed(2);
           const encBytes = new TextEncoder().encode(encoded);
           encOutput.value = encBytes.length < 2 * 1024 * 1024 ? encoded : '';
@@ -366,6 +405,7 @@
           encClearBtn.disabled = false;
         }
       } catch (err) {
+        if (current !== encoding) return;
         showError(`Error encoding file: ${err.message}`);
         console.error(err);
       }
@@ -402,14 +442,18 @@
 
     function doDecode() {
       if (!encoder) { showError('Character map is still loading. Please wait and try again.'); return; }
-      const text = decodeInput.value;
-      if (!text || !text.trim()) { showError('Paste some printable-binary text or a .pbf.json container, or drop a file.'); return; }
+      const text = wire ?? decodeInput.value;
+      if (wire === null && !text) { showError('Paste some printable-binary text or a .pbf.json container, or drop a file.'); return; }
       try {
+        errorMessage.classList.remove('visible');
         const start = performance.now();
-        const res = encoder.decodeText(text);
+        const res = encoder.decodeText(text, {mode: $('decodeMode').value, strict: $('strictDecode').checked});
         const dur = ((performance.now() - start) / 1000).toFixed(2);
         renderMeta(res);
         decStats.textContent = `Decoded ${formatFileSize(res.bytes.length)} in ${dur}s — ready to download as “${res.filename}”.`;
+        if (res.summary?.invalid_events) {
+          decStats.textContent += ` Recovered ${res.summary.invalid_events} invalid events (${res.summary.invalid_bytes} bytes).`;
+        }
         decDownloadBtn.disabled = false;
         decDownloadBtn.payload = { bytes: res.bytes, filename: res.filename, mime: res.meta.mime || 'application/octet-stream' };
         decClearBtn.disabled = false;
@@ -424,9 +468,14 @@
 
     async function handleDecodeFile(file) {
       if (!file) return;
+      clearDecode();
+      const current = ++reading;
       try {
-        decodeInput.value = await file.text();
-        decodeBtn.disabled = !decodeInput.value.trim();
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (current !== reading) return;
+        wire = bytes;
+        decodeInput.value = new TextDecoder('utf-8', {ignoreBOM:true}).decode(bytes);
+        decodeBtn.disabled = decClearBtn.disabled = false;
         doDecode();
       } catch (err) {
         showError(`Could not read file: ${err.message}`);
@@ -434,7 +483,10 @@
     }
 
     function clearDecode() {
+      reading++;
+      wire = null;
       decodeInput.value = '';
+      decodeFileInput.value = '';
       metaPanel.classList.remove('visible'); metaPanel.innerHTML = '';
       decStats.textContent = '';
       decodeBtn.disabled = true;
@@ -470,11 +522,20 @@
       wireDropzone(decodeDropzone, decodeFileInput, handleDecodeFile);
 
       // re-encode when the format radio changes (if a file was already chosen)
-      document.querySelectorAll('input[name="encfmt"]').forEach((r) => r.addEventListener('change', () => {
-        if (fileInput.files && fileInput.files[0]) handleEncodeFile(fileInput.files[0]);
-      }));
+      const refresh = () => sourceFile && handleEncodeFile(sourceFile);
+      document.querySelectorAll('input[name="encfmt"]').forEach(r => r.addEventListener('change', refresh));
+      $('rawInput').addEventListener('change', refresh);
 
-      decodeInput.addEventListener('input', () => { decodeBtn.disabled = !decodeInput.value.trim(); });
+      decodeInput.addEventListener('input', () => {
+        reading++;
+        wire = null;
+        decodeBtn.disabled = decClearBtn.disabled = !decodeInput.value;
+        decDownloadBtn.disabled = true; delete decDownloadBtn.payload;
+        metaPanel.classList.remove('visible'); decStats.textContent = '';
+      });
+      for (const control of [$('decodeMode'), $('strictDecode')]) {
+        control.addEventListener('change', () => { if (!decodeBtn.disabled) doDecode(); });
+      }
       decodeBtn.addEventListener('click', doDecode);
 
       encCopyBtn.addEventListener('click', async () => {
@@ -499,6 +560,8 @@
       });
 
       encClearBtn.addEventListener('click', () => {
+        encoding++;
+        sourceFile = null;
         encOutput.value = ''; encOutput.placeholder = 'Encoded output will appear here…';
         encStats.textContent = ''; fileInfo.classList.remove('visible'); fileInput.value = '';
         encCopyBtn.disabled = true; encDownloadBtn.disabled = true; encClearBtn.disabled = true;

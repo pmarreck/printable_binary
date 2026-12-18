@@ -42,5 +42,23 @@ if ! node "$repo_root/tests/cli/test-recovery.mjs" "$wasm_cli" WASM > "$scratch/
 	cat "$scratch/recovery.stdout" "$scratch/recovery.stderr" >&2
 	failures=$((failures + 1))
 fi
+if ! IMPLEMENTATION_TO_TEST="$wasm_cli" bash "$repo_root/tests/test_container" > "$scratch/container.stdout" 2> "$scratch/container.stderr"; then
+	printf 'FAIL: WASM named-file container contract\n' >&2
+	cat "$scratch/container.stdout" "$scratch/container.stderr" >&2
+	failures=$((failures + 1))
+fi
+printf '日本語\n' > "$scratch/input with spaces"
+capture env PRINTABLE_BINARY_MUTE_STATS=1 "$wasm_cli" --textual --untagged -- "$scratch/input with spaces"
+if [[ "$rc" != 0 || -n "$err" || "$out" != '日本語¶' ]]; then
+	printf 'FAIL: WASM textual named input after --\n' >&2
+	failures=$((failures + 1))
+fi
+sed 's/^·$/☃/' "$repo_root/character_map.txt" > "$scratch/custom map"
+printf '\0' > "$scratch/nul"
+capture env PRINTABLE_BINARY_MAP="$scratch/custom map" PRINTABLE_BINARY_MUTE_STATS=1 "$wasm_cli" "$scratch/nul"
+if [[ "$rc" != 0 || -n "$err" || "$out" != '☃' ]]; then
+	printf 'FAIL: WASM selected character map and input file: %s\n' "$err" >&2
+	failures=$((failures + 1))
+fi
 if [[ "$failures" == 0 ]]; then printf 'PASS: required WASM help, round trip, statistics and recovery\n'; fi
 exit "$failures"

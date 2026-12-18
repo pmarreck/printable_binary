@@ -18,7 +18,7 @@ Container := {}.{
 		$out = List.concat($out, json_escape(filename))
 		$out = List.concat($out, "\",\n  \"byte_length\": ".to_utf8())
 		$out = List.concat($out, U64.to_str(List.len(input)).to_utf8())
-		$out = List.concat($out, "\n  \"crc32\": \"".to_utf8())
+		$out = List.concat($out, ",\n  \"crc32\": \"".to_utf8())
 		$out = List.concat($out, crc32_hex(input))
 		$out = List.concat($out, "\",\n  \"crc32_encoded\": \"".to_utf8())
 		$out = List.concat($out, encoded_crc)
@@ -199,6 +199,10 @@ json_escape = |input| {
 			$out = List.concat($out, [92, 114])
 		} else if byte == 9 {
 			$out = List.concat($out, [92, 116])
+		} else if byte < 32 {
+			$out = List.concat($out, "\\u00".to_utf8())
+			$out = List.append($out, hex_digit(U8.to_u32(byte // 16)))
+			$out = List.append($out, hex_digit(U8.to_u32(byte % 16)))
 		} else {
 			$out = List.append($out, byte)
 		}

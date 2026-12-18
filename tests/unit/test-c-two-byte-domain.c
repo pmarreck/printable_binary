@@ -30,6 +30,16 @@ int main(void) {
 			? output.size == 2 && memcmp(output.data, input, 2) == 0
 			: output.size == 1 && (uint8_t)output.data[0] == (uint8_t)expected[pair];
 		buffer_free(&output);
+		pb_ffi_result_t wire = pb_encode_textual((const char *)input, sizeof input, PB_V1_UNTAGGED);
+		pb_ffi_result_t decoded = pb_decode_v1(wire.data, wire.len, PB_V1_UNTAGGED);
+		if (wire.error_code || decoded.error_code || decoded.len != sizeof input ||
+		    memcmp(decoded.data, input, sizeof input) != 0) {
+			fprintf(stderr, "FAIL: C textual two-byte round trip for %04zx\n", pair);
+			status = 1;
+		}
+		pb_free(decoded.data, decoded.len);
+		pb_free(wire.data, wire.len);
+		if (status) break;
 		if (!correct) {
 			fprintf(stderr, "FAIL: shared C decoder disagrees with exact mapping for %04zx\n", pair);
 			status = 1;

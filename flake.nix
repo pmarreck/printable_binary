@@ -533,16 +533,19 @@
             nativeBuildInputs = with pkgs; [ clang python3 xxd hexdump nodejs_24 ];
             buildPhase = ''
               clang -O2 -Wall -Wextra -I. -o test-c-two-byte-domain tests/unit/test-c-two-byte-domain.c
+              clang -I${printableBinaryNative}/include -DPB_NATIVE_C tests/unit/test-ffi-textual.c ${printableBinaryNative}/lib/libprintable_binary.a -o test-c-textual
               clang -O3 -Wall -Wextra -I. -o printable-binary-c src/printable_binary.c
             '';
             installPhase = ''
               install -Dm755 printable-binary-c "$out/bin/printable-binary-c"
               install -Dm755 test-c-two-byte-domain "$out/libexec/test-c-two-byte-domain"
+              install -Dm755 test-c-textual "$out/libexec/test-c-textual"
               touch "$out/passed"
             '';
             doInstallCheck = true;
             installCheckPhase = ''
               bash tests/unit/test-prepared-native-driver
+              "$out/libexec/test-c-textual"
               bash tests/cli/test-prepared-native c "$out"
             '';
           };
@@ -583,6 +586,7 @@
             installPhase = ''
               install -Dm755 zig-out/bin/printable-binary "$out/bin/printable-binary"
               install -Dm644 zig-out/lib/libprintable_binary.a "$out/lib/libprintable_binary.a"
+              install -Dm644 zig-out/include/printable_binary.h "$out/include/printable_binary.h"
               touch "$out/passed"
             '';
             doInstallCheck = true;
@@ -745,7 +749,7 @@
           test-rust = pkgs.stdenv.mkDerivation {
             name = "test-rust";
             src = runtimeSource;
-            nativeBuildInputs = [ rustToolchain pkgs.jq pkgs.nodejs_24 ];
+            nativeBuildInputs = [ rustToolchain pkgs.jq pkgs.nodejs_24 pkgs.python3 pkgs.xxd pkgs.hexdump ];
             buildPhase = ''
               export HOME=$TMPDIR
               export CARGO_HOME=$TMPDIR/cargo
@@ -758,6 +762,10 @@
               cargo metadata --locked --offline --no-deps --format-version 1 --manifest-path rust/Cargo.toml > rust-test-metadata.json
               node tests/cli/test-rust-textual.mjs ./rust/target/release/examples/textual
               node tests/cli/test-recovery.mjs ./rust/target/release/printable-binary-rs Rust
+              export IMPLEMENTATION_TO_TEST="$PWD/rust/target/release/printable-binary-rs"
+              bash tests/cli/test-suite-output bash tests/test
+              bash tests/test_container
+              IMPL_A=${self.checks.${system}.test-zig}/bin/printable-binary IMPL_B="$IMPLEMENTATION_TO_TEST" bash tests/test_container_cross
               bash tests/cli/test-rust-malformed-utf8 ./rust/target/release/printable-binary-rs
               bash tests/cli/test-rust-spaces ./rust/target/release/printable-binary-rs ${self.checks.${system}.test-zig}/bin/printable-binary
               for i in $(seq 0 255); do printf "\\$(printf '%03o' "$i")"; done > allbytes
@@ -844,11 +852,20 @@
           # lib and round-trip through it (encode/decode + hexlike).
           test-ffi-cli = pkgs.stdenv.mkDerivation {
             name = "test-ffi-cli";
-            src = runtimeSource;
-            nativeBuildInputs = with pkgs; [ clang nodejs_24 ];
+            src = pkgs.lib.cleanSourceWith {
+              name = "printable-binary-ffi-consumer";
+              src = runtimeSource;
+              filter = path: type: !(builtins.elem (baseNameOf path)
+                [ "zig" "printable_binary.c" "printable_binary.h" "textual_v1.h" ])
+                && !(pkgs.lib.hasPrefix "c_" (baseNameOf path)) && !(pkgs.lib.hasSuffix ".zig" path);
+            };
+            nativeBuildInputs = with pkgs; [ clang nodejs_24 binutils ];
             buildPhase = ''
               export HOME=$TMPDIR
-              clang -O2 -I. -o pb-ffi src/printable_binary_ffi_main.c ${self.checks.${system}.test-zig}/lib/libprintable_binary.a
+              test ! -e src/zig && test ! -e src/printable_binary.h || exit 1
+              clang -O2 -I. -I${self.checks.${system}.test-zig}/include -o pb-ffi src/printable_binary_ffi_main.c ${self.checks.${system}.test-zig}/lib/libprintable_binary.a
+              node tests/unit/test-ffi-exports.mjs ${self.checks.${system}.test-zig}/lib/libprintable_binary.a ${self.checks.${system}.test-zig}/include
+              node tests/unit/test-ffi-exports.mjs ${printableBinaryNative}/lib/libprintable_binary.a ${printableBinaryNative}/include --native
               LC_ALL=C awk 'BEGIN { for (i=0; i<4096; i++) printf "%c", i%256 }' > in.bin
               patchShebangs tests/fixtures/fault-ffi-stage
             '';
@@ -860,6 +877,7 @@
             installPhase = ''
               mkdir -p $out/libexec
               cp pb-ffi $out/libexec/test-ffi-cli
+              cp ffi-acceptance c-acceptance $out/libexec/
               cp in.bin $out/libexec/ffi-smoke-input
               touch $out/passed
             '';

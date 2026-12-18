@@ -7,6 +7,11 @@ const tag = '\uF000ρΤ1_';
 const input = Buffer.from('中文 日本語 한국어 👩\u200D🚀\n\\"');
 const payload = Buffer.from('中文 日本語 한국어 👩\u200D🚀¶⧷ˮ');
 const tagged = Buffer.concat([Buffer.from(tag), payload]);
+const muted = spawnSync(binary, ['--textual'], {
+	input: tag, env: {...process.env, PRINTABLE_BINARY_MUTE_STATS: '1'},
+});
+assert.equal(muted.status, 1);
+assert.match(muted.stderr.toString(), /raw-input/, 'muting statistics must not hide fatal errors');
 const invoke = (args, data) => spawnSync(binary, args, {
 	input: data, maxBuffer: 1024 * 1024,
 	env: { ...process.env, PRINTABLE_BINARY_MUTE_STATS: '0' },

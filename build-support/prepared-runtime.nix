@@ -30,6 +30,7 @@ let
 			node tests/unit/test-codec-tag-docs.mjs || exit 1
 		'';
 		test-c = ''
+			${native "test-c"}/libexec/test-c-textual || exit 1
 			bash tests/unit/test-prepared-native-driver || exit 1
 			bash tests/cli/test-prepared-native c ${native "test-c"} || exit 1
 		'';
@@ -83,6 +84,10 @@ let
 				${native "test-rust"}/share/original-package-targets.json || exit 1
 			node tests/cli/test-rust-textual.mjs ${native "test-rust"}/libexec/textual-example || exit 1
 			node tests/cli/test-recovery.mjs ${native "test-rust"}/bin/printable-binary-rs Rust || exit 1
+			export IMPLEMENTATION_TO_TEST=${native "test-rust"}/bin/printable-binary-rs
+			bash tests/cli/test-suite-output bash tests/test || exit 1
+			bash tests/test_container || exit 1
+			IMPL_A=${zig} IMPL_B="$IMPLEMENTATION_TO_TEST" bash tests/test_container_cross || exit 1
 			bash tests/cli/test-rust-malformed-utf8 ${native "test-rust"}/bin/printable-binary-rs || exit 1
 			bash tests/cli/test-rust-spaces ${native "test-rust"}/bin/printable-binary-rs ${zig} || exit 1
 			luajit -e 'for byte=0,255 do io.write(string.char(byte)) end' > allbytes || exit 1
@@ -96,6 +101,8 @@ let
 		'';
 		test-elixir = ''bash tests/cli/test-elixir-prepared ${native "test-elixir"} ${zig} || exit 1'';
 		test-ffi-cli = ''
+			${native "test-ffi-cli"}/libexec/ffi-acceptance || exit 1
+			${native "test-ffi-cli"}/libexec/c-acceptance || exit 1
 			bash tests/unit/test-ffi-smoke-driver ${ffi} ${native "test-ffi-cli"}/libexec/ffi-smoke-input || exit 1
 			node tests/cli/test-recovery.mjs ${ffi} FFI || exit 1
 		'';
@@ -176,6 +183,6 @@ assert !(lib.hasInfix "patchShebangs" recipes.test-build-all);
 pkgs.linkFarm "printable-binary-prepared-runtime" (
 	[ { name = "source"; path = "${bundle}/source"; }
 		{ name = "expected"; path = pkgs.writeText "runtime-case-inventory" (lib.concatMapStrings (name: identifier name + "\n") ordered); }
-		{ name = "scope"; path = pkgs.writeText "runtime-case-scope" "Runtime cases only. Roc's 72 compiler-driven unit cases remain a mixed prerequisite, not fresh execution.\n"; }
+		{ name = "scope"; path = pkgs.writeText "runtime-case-scope" "Runtime cases only. Roc compiler-driven unit cases remain a mixed prerequisite, not fresh execution.\n"; }
 	] ++ map (name: { name = "cases/${identifier name}"; path = caseScript name; }) names
 )

@@ -31,6 +31,8 @@ const clean = (input, expected, args = []) => {
 assert.equal(clean(Buffer.from('A'), Buffer.from('A'), ['-d', '--passthrough']).warnings.length, 1);
 assert.equal(clean(Buffer.from('\n  A'), Buffer.from('  A'), ['-d', '--spaces', '--strip-whitespace']).warnings.length, 1);
 clean(Buffer.from([0, 10]), Buffer.from('·¶'), ['--no-double-encode-check']);
+clean(Buffer.from('中\n'), Buffer.from('\uf000ρΤ1_中¶'), ['--textual', '-']);
+clean(Buffer.from('\uf000ρΤ1_中¶'), Buffer.from('中\n'), ['-', '--decode-auto', '--strict']);
 for (const selection of [['--start', '4'], ['--start', '-3'], ['--range', '4-6']]) {
   const result = run(Buffer.from([65, 65, 65, 65, 255, 128, 66]), ['-d', '--ndjson-stderr', ...selection]);
   assert.equal(result.status, 1);

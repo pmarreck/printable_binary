@@ -36,7 +36,7 @@ test test-ape test-ffi test-zig:
 
 # Nix supplies fresh installation/scratch prefixes and pinned compiler tools.
 # These leaves never invoke ./build or recursively enter Nix.
-.PHONY: prepare-prefix c-cli build-ffi build-ape build-wasm
+.PHONY: prepare-prefix c-cli c-lib build-ffi build-ape build-wasm
 prepare-prefix:
 	@test -n "$(PROFILE_FLAGS)" || { printf 'Unknown build profile: %s\n' "$(PROFILE)" >&2; exit 2; }
 	@test -n "$(PREFIX)" || { printf 'Nix must supply a fresh PREFIX\n' >&2; exit 2; }
@@ -45,6 +45,11 @@ prepare-prefix:
 c-cli: prepare-prefix
 	$(CC) $(CFLAGS) $(PROFILE_FLAGS) $(TARGET_FLAGS) $(LDFLAGS) -o "$(PREFIX)/bin/printable-binary-c" src/printable_binary.c
 	cp character_map.txt "$(PREFIX)/bin/character_map.txt"
+c-lib: prepare-prefix
+	mkdir -p "$(PREFIX)/include" "$(PREFIX)/lib"
+	$(CC) $(CFLAGS) $(PROFILE_FLAGS) $(TARGET_FLAGS) -DPRINTABLE_BINARY_NO_MAIN -c src/printable_binary.c -o pb.o
+	$(AR) rcs "$(PREFIX)/lib/libprintable_binary.a" pb.o
+	cp src/printable_binary.h "$(PREFIX)/include/"
 build-ffi: prepare-prefix
 	@test -n "$(CORE_PREFIX)" -a -n "$(ZIG_TARGET)" || { printf 'Nix must supply CORE_PREFIX and ZIG_TARGET\n' >&2; exit 2; }
 	$(ZIG) build -Dtarget=$(ZIG_TARGET) -Dcpu=baseline -Doptimize=$(PROFILE) --prefix "$(CORE_PREFIX)"

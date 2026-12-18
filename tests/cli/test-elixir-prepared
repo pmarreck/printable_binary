@@ -25,6 +25,15 @@ for fixture in allbytes random; do
 		exit 1
 	fi
 done
+for fixture in allbytes random; do
+	env -u PRINTABLE_BINARY_MAP PRINTABLE_BINARY_MUTE_STATS=1 "$reference_cli" --textual --raw-input \
+		< "$scratch/$fixture" > "$scratch/$fixture.textual" 2> "$scratch/reference.err"
+	if [[ "$?" != 0 || -s "$scratch/reference.err" ]]; then
+		printf 'FAIL: independent Zig textual encoding\n' >&2
+		cat "$scratch/reference.err" >&2
+		exit 1
+	fi
+done
 ELIXIR_ERL_OPTIONS='+fnu +S 2:2' elixir -pa "$artifact_root/lib/elixir-app" -pa "$artifact_root/lib/elixir-tests" \
 	-e 'PrintableBinary.PreparedTests.run(System.argv())' -- \
 	"$scratch/allbytes.encoded" "$scratch/allbytes" "$scratch/random.encoded" "$scratch/random"

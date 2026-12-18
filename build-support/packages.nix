@@ -45,6 +45,7 @@ let
         } else if impl == "c" then {
           buildPhase = ''
             make c-cli PREFIX="$out" PROFILE=${profile} CC=clang TARGET_FLAGS=--target=${clangTarget}
+            make c-lib PREFIX="$out" PROFILE=${profile} CC=clang TARGET_FLAGS=--target=${clangTarget}
           '';
           installPhase = commonInstall;
         } else if impl == "ffi" then {
@@ -111,9 +112,13 @@ let
             ${lib.optionalString (profile == "Debug") ''
               substituteInPlace bin/printable-binary-luajit --replace-fail 'local debug_build = false' 'local debug_build = true'
             ''}
-            cp bin/printable-binary-luajit character_map.txt "$out/libexec/"
+            mkdir -p "$out/libexec/bin"
+            cp bin/printable-binary-luajit "$out/libexec/bin/"
+            cp character_map.txt "$out/libexec/"
+            ln -s ../character_map.txt "$out/libexec/bin/character_map.txt"
+            cp -R lua "$out/libexec/"
             makeWrapper ${pkgs.luajit}/bin/luajit "$out/bin/printable-binary-luajit" \
-              --add-flags "$out/libexec/printable-binary-luajit"
+              --add-flags "$out/libexec/bin/printable-binary-luajit"
           '' + commonInstall;
         } else if impl == "node" then {
           nativeBuildInputs = [ pkgs.makeWrapper ];

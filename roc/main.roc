@@ -5,6 +5,7 @@ import CliOutput
 import Codec
 import Container
 import Map
+import Textual
 import pf.Clock
 import pf.Environment
 import pf.File
@@ -70,10 +71,18 @@ main! = |args| {
 
 run! : CliCore.Options => Try(U64, [Exit(I32), ReportedExit(I32), Failed(I32, CliCore.Warnings)])
 run! = |options| {
-	if options.strict and Bool.not(options.decode) {
-		fail_mode!("--strict requires bytewise decode mode", options.ndjson_stderr)
+	if options.textual and options.auto_decode {
+		fail_mode!("incompatible --textual and --decode-auto", options.ndjson_stderr)
+	} else if (options.untagged or options.raw_input) and Bool.not(options.textual) {
+		fail_mode!("--untagged/--raw-input requires --textual", options.ndjson_stderr)
+	} else if options.raw_input and options.decode {
+		fail_mode!("--raw-input requires textual encoding", options.ndjson_stderr)
+	} else if (options.textual or options.auto_decode) and (options.container or options.hexlike or options.format_group > 0 or options.passthrough or options.tabs or options.crlf or List.len(options.preserve) > 0 or (options.textual and options.strip_whitespace)) {
+		fail_mode!("incompatible formatting or preservation options for textual/tag-aware mode", options.ndjson_stderr)
+	} else if options.strict and Bool.not(options.decode) {
+		fail_mode!("--strict requires decode mode", options.ndjson_stderr)
 	} else if (options.container or options.hexlike) and (options.strict or options.ndjson_stderr) {
-		fail_mode!("--strict/--ndjson-stderr are supported only for raw bytewise input", options.ndjson_stderr)
+		fail_mode!("--strict/--ndjson-stderr are supported only for raw input", options.ndjson_stderr)
 	} else if options.ndjson_stderr and options.passthrough and Bool.not(options.decode) {
 		fail_mode!("--ndjson-stderr cannot be combined with --passthrough", True)
 	} else if options.container and (options.tabs or options.crlf or List.len(options.preserve) > 0) {
@@ -82,15 +91,26 @@ run! = |options| {
 		started_at = now_monotonic_nanoseconds!({})?
 		input = read_input!(options.input)?
 		warnings = CliCore.warnings(input, options, Map.glyphs)
-		match run_input!(input, options, warnings, started_at) {
-			Ok(count) => Ok(count)
-			Err(Exit(code)) => Err(Failed(code, warnings))
+		ranged = CliCore.range_input(input, options)
+		frame = if options.decode and (options.auto_decode or (options.textual and Bool.not(options.untagged))) {
+			Textual.frame(ranged.bytes, options.textual)
+		} else if options.textual and Bool.not(options.decode or options.untagged or options.raw_input) and Textual.has_prefix(ranged.bytes) {
+			Err("input starts with a reserved tag; use --raw-input to encode literal source bytes")
+		} else {
+			Ok({ bytes: ranged.bytes, offset: 0, textual: options.textual })
+		}
+		match frame {
+			Err(message) => fail_mode!(message, options.ndjson_stderr)
+			Ok(payload) => match run_input!(input, options, warnings, started_at, payload, ranged.input_base + payload.offset) {
+				Ok(count) => Ok(count)
+				Err(Exit(code)) => Err(Failed(code, warnings))
+			}
 		}
 	}
 }
 
-run_input! : List(U8), CliCore.Options, CliCore.Warnings, U64 => Try(U64, [Exit(I32)])
-run_input! = |input, options, warnings, started_at| {
+run_input! : List(U8), CliCore.Options, CliCore.Warnings, U64, Textual.Frame, U64 => Try(U64, [Exit(I32)])
+run_input! = |input, options, warnings, started_at, payload, base| {
 	if Bool.not(options.ndjson_stderr) {
 		for message in warnings.messages {
 			write_stderr!("Warning: ${message}\n".to_utf8())?
@@ -100,7 +120,7 @@ run_input! = |input, options, warnings, started_at| {
 		run_container!(input, options)?
 		0
 	} else {
-		run_raw!(input, options, warnings)?
+		run_raw!(input, options, warnings, payload, base)?
 	}
 	if Bool.not(options.ndjson_stderr) {
 		write_input_throughput!(List.len(input), started_at)?
@@ -130,16 +150,19 @@ run_container! = |input, options| {
 	}
 }
 
-run_raw! : List(U8), CliCore.Options, CliCore.Warnings => Try(U64, [Exit(I32)])
-run_raw! = |input, options, warnings| {
-	ranged = CliCore.range_input(input, options)
-	transformed = if options.decode and Bool.not(options.hexlike) {
-		Codec.decode_report(ranged.bytes, Map.glyphs, options.spaces, options.strip_whitespace)
+run_raw! : List(U8), CliCore.Options, CliCore.Warnings, Textual.Frame, U64 => Try(U64, [Exit(I32)])
+run_raw! = |input, options, warnings, payload, base| {
+	transformed = if options.decode and payload.textual {
+		Textual.decode_report(payload.bytes)
+	} else if payload.textual {
+		{ bytes: Textual.encode(payload.bytes, Bool.not(options.untagged)), report: { invalid_events: 0, invalid_bytes: 0 } }
+	} else if options.decode and Bool.not(options.hexlike) {
+		Codec.decode_report(payload.bytes, Map.glyphs, options.spaces, options.strip_whitespace)
 	} else {
 		{ bytes: CliCore.transform(input, options, Map.glyphs), report: { invalid_events: 0, invalid_bytes: 0 } }
 	}
 	if transformed.report.invalid_events > 0 {
-		write_recovery_events!(ranged.bytes, ranged.input_base, options)?
+		write_recovery_events!(payload.bytes, base, { ..options, textual: payload.textual })?
 	}
 	withheld = options.strict and transformed.report.invalid_events > 0
 	if options.passthrough and Bool.not(options.decode) {
@@ -161,13 +184,19 @@ write_recovery_events! = |input, base, options| {
 	var $cursor = { input_offset: 0, output_offset: 0 }
 	var $done = False
 	while Bool.not($done) {
-		match Codec.next_event(input, Map.glyphs, options.spaces, options.strip_whitespace, base, $cursor) {
+		next = if options.textual {
+			Textual.next_event(input, base, $cursor)
+		} else {
+			Codec.next_event(input, Map.glyphs, options.spaces, options.strip_whitespace, base, $cursor)
+		}
+		match next {
 			Done => { $done = True }
 			Event(event, cursor) => {
 				if options.ndjson_stderr {
 					write_stderr!(CliOutput.recovery_error_prefix(event))?
 				} else {
-					write_stderr!("Error: invalid bytewise input input_offset=${event.input_offset.to_str()} output_offset=${event.output_offset.to_str()} input_length=${event.input_length.to_str()} output_length=${event.output_length.to_str()} hex=".to_utf8())?
+					description = if options.textual "invalid encoded input" else "invalid bytewise input"
+					write_stderr!("Error: ${description} input_offset=${event.input_offset.to_str()} output_offset=${event.output_offset.to_str()} input_length=${event.input_length.to_str()} output_length=${event.output_length.to_str()} hex=".to_utf8())?
 				}
 				var $hex_offset = event.input_offset - base
 				end = $hex_offset + event.input_length
@@ -274,4 +303,4 @@ fail! = |message| {
 	Err(Exit(1))
 }
 
-help_text = "Usage: printable-binary-roc [OPTIONS] [INPUT]\n\nOptions:\n  -d, --decode                 Decode printable-binary input\n  -s, --spaces                 Preserve literal spaces while encoding\n  -t, --tabs                   Preserve literal tabs while encoding\n  -n, --crlf                   Preserve literal CR and LF while encoding\n  -w, --preserve-whitespace    Preserve spaces, tabs, CR, and LF\n  -P, --preserve=CHARS         Preserve selected bytes while encoding\n  -p, --passthrough            Copy original input to stdout; encoded form to stderr\n  -S, --strip-whitespace       Ignore transport whitespace tokens while decoding\n      --strict                 Withhold decoded payload on bytewise errors\n      --ndjson-stderr          Emit bytewise diagnostics as JSON lines\n  -C, --container              Encode or decode a printable-binary-file container\n      --range START-END        Limit input to an inclusive byte range\n      --start N --end N        Set inclusive range bounds\n      --mappings               Print the character mapping table\n      --mappings-json           Print mapping data as JSON\n      --mappings-csv           Print mapping data as CSV\n      --about                  Print implementation metadata\n  -f, --format NxM          Group raw PB output (bare -f uses 8x10)\n  -X, --hexlike              Uppercase hex runs prefixed by Οχ, not ASCII 0x\n  -h, --help                   Show this help\n\nRaw bytewise decoding preserves unknown bytes and exits with the invalid span count (at most 255). Diagnostics are not supported with --container or --hexlike.\n"
+help_text = "Usage: printable-binary-roc [OPTIONS] [INPUT]\n\nOptions:\n  -d, --decode                 Decode printable-binary input\n  -s, --spaces                 Preserve literal spaces while encoding\n  -t, --tabs                   Preserve literal tabs while encoding\n  -n, --crlf                   Preserve literal CR and LF while encoding\n  -w, --preserve-whitespace    Preserve spaces, tabs, CR, and LF\n  -P, --preserve=CHARS         Preserve selected bytes while encoding\n  -p, --passthrough            Copy original input to stdout; encoded form to stderr\n  -S, --strip-whitespace       Ignore transport whitespace tokens while decoding\n      --textual                Use tagged Unicode-preserving textual v1\n      --decode-auto            Decode either tag or legacy bytewise\n      --untagged               Select a bare textual payload\n      --raw-input              Encode a literal leading tag\n      --strict                 Withhold decoded payload on errors\n      --ndjson-stderr          Emit recovery diagnostics as JSON lines\n  -C, --container              Encode or decode a printable-binary-file container\n      --range START-END        Limit input to an inclusive byte range\n      --start N --end N        Set inclusive range bounds\n      --mappings               Print the character mapping table\n      --mappings-json           Print mapping data as JSON\n      --mappings-csv           Print mapping data as CSV\n      --about                  Print implementation metadata\n  -f, --format NxM          Group raw PB output (bare -f uses 8x10)\n  -X, --hexlike              Uppercase hex runs prefixed by Οχ, not ASCII 0x\n  -h, --help                   Show this help\n\nRaw bytewise decoding preserves unknown bytes and exits with the invalid span count (at most 255). Diagnostics are not supported with --container or --hexlike.\n"

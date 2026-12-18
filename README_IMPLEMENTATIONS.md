@@ -1,6 +1,6 @@
 # PrintableBinary implementations
 
-All nine executable implementations use the same 256-byte mapping. Zig is the canonical CLI. Rust provides an embedded raw codec and a smaller stdin CLI; the other implementations provide the full CLI contract. See [README.md](README.md) for encoding options, containers, library APIs, and the byte/glyph reference.
+All nine executable implementations use the same 256-byte mapping. Zig is the canonical CLI. All nine expose both bytewise and textual codecs. See [README.md](README.md) for encoding options, containers, library APIs, and the byte/glyph reference.
 
 ## Build and select
 
@@ -29,7 +29,7 @@ Builders require Nix with flakes enabled. `flake.nix` and `flake.lock` pin depen
 ./build
 ```
 
-Canonization records intent. Only a subsequent successful build publishes the new canonical host command. `./build --impl=rust`, for example, builds Rust without changing that selection. Choosing Rust as canonical also chooses its narrower CLI surface.
+Canonization records intent. Only a subsequent successful build publishes the new canonical host command. `./build --impl=rust`, for example, builds Rust without changing that selection.
 
 Optimized `ReleaseFast` is the default; `--test` selects `ReleaseSafe`, and `--debug` selects `Debug`. No portable preset enables host-only CPU tuning. Make's supported public aliases delegate to these same commands. Its compiler recipes are implementation details of Nix packages. Retired manual optimization recipes remain recoverable in Git history; they are not qualified build presets.
 
@@ -122,11 +122,11 @@ APE means Actually Portable Executable. It shares C source with the standalone C
 
 Emscripten compiles the full C CLI to `wasm32-unknown-emscripten`; the resulting standalone module runs through wazero's WASI interface. The Nix product includes `printable-binary.wasm` and a pinned `printable-binary-wasm` launcher. The launcher inherits environment variables; a direct `wazero run` invocation must pass them explicitly with `--env` or `--env-inherit`.
 
-The packaged launcher leaves the host filesystem unmounted. Use stdin/stdout by default; direct file access requires an explicit WASI mount when invoking the runtime. Sharing the C option parser does not grant the module host filesystem access.
+The packaged launcher leaves the host filesystem unmounted. It can redirect a selected host input file to stdin and pass a small selected map without granting directory access. Sharing the C option parser does not grant the module host filesystem access.
 
 ### Roc Implementation
 
-Roc supplies pure raw and hexlike codecs, UTF-8 glyph-aware formatting, a container codec, argument parser, and output renderer. Its bundled Zig platform handles raw-byte I/O, files, clocks, and environment access. Linux is the required execution environment; no successful macOS runtime verification is claimed. Compiler and platform changes must pass Roc module tests plus the complete shared CLI inventory, container, map synchronization, and independent hexlike/formatting differential checks.
+Roc supplies pure bytewise, textual and hexlike codecs, UTF-8 glyph-aware formatting, a container codec, argument parser, and output renderer. Its bundled Zig platform handles raw-byte I/O, files, clocks, and environment access. Linux is the required execution environment; no successful macOS runtime verification is claimed. Compiler and platform changes must pass Roc module tests plus the complete shared CLI inventory, container, map synchronization, and independent hexlike/formatting differential checks.
 
 The compiler comes from the official Roc nightly overlay, with an immutable official source pin for glue generation. Nix asserts that the source commit matches the selected compiler. `./check-sources` separately probes the pinned GitHub archive URLs over the network, bypassing the local Nix source cache. It is an explicit online diagnostic; deterministic source-checker regressions remain part of `./test`. Archive reachability does not verify release assets or foreign runtime behavior.
 
@@ -134,7 +134,7 @@ The compiler comes from the official Roc nightly overlay, with an immutable offi
 
 The self-contained Rust crate provides `encode`, `decode`, `encode_into`, and `decode_into`, with caller-owned buffer reuse. Their `_with_options` variants accept `EncodeOptions { spaces }` and `DecodeOptions { spaces, strip_whitespace }`; the original functions keep their raw defaults. Whitespace stripping ignores literal ASCII space, TAB, CR, and LF, except that spaces mode retains literal spaces. Encoded data glyphs still decode normally.
 
-Its stdin CLI supports `-d`/`--decode`, `-s`/`--spaces`, `--strip-whitespace`, textual/tag selection, `--strict`, and `--ndjson-stderr`. File arguments, formatting, mapping reports, runtime map overrides, and containers belong to the full CLIs. The build script generates tables from a crate-local mapping copy, never a repository-parent file. The complete suite compares that copy with the canonical map and builds/tests the extracted Cargo package offline.
+The Rust CLI adds files, ranges, preservation, grouping, mapping reports, passthrough, hexlike and verified file envelopes to the two codec modes. The build script generates tables from a crate-local mapping copy, never a repository-parent file. The complete suite compares that copy with the canonical map and builds/tests the extracted Cargo package offline.
 
 The Rust library additionally exposes `textual::encode`/`textual::decode` for
 tagged Unicode-preserving values, `textual::encode_payload`/`decode_payload` for
@@ -166,6 +166,35 @@ itself establish the complete-suite execution budget.
 
 LuaJIT remains explicitly named `printable-binary-luajit`. It is useful as a modifiable reference, but its string allocation limits differ from Zig's native buffers. The current Zig CLI still buffers the complete input and result; streaming standard-handle I/O does not imply bounded-memory conversion. The JavaScript module powers the browser UI and Node CLI. Their source-distributed scripts remain in generic `bin/`; Nix products pin the interpreters and required resources.
 
+## Capability matrix
+
+[Build rows](build-support/implementations) determine the host CLI inventory.
+Every CLI must pass the [same installed-product cases](tests/cli/test-parity.mjs)
+in the complete Nix suite and CI. The test compares selected products with
+both the rows and the installed tree, then removes each target in turn to
+check that omissions fail. APE and WASM run separately from native C.
+A deterministic mutation case checks recovered output and each diagnostic
+against a fixed transcript, including error counts beyond the CLI exit limit.
+For native C, call `pb_init(NULL)` once before concurrent reads. The Zig ABI
+uses compiled tables and does not need or export this initializer.
+
+| Surface | Bytewise + textual v1 | Tag selection | Validation and recovery |
+| --- | --- | --- | --- |
+| Zig, Rust, C, FFI, APE, WASM, Node, LuaJIT, Roc commands | Both | `--textual`, `--untagged`, `--decode-auto` | `--strict`, recovery by default, `--ndjson-stderr` |
+| Zig and Rust libraries | Both | textual modules and auto decoders | Canonical textual validators; inspect recovery totals for bytewise validation |
+| Native C and Zig C ABI | Both | `pb_encode_textual`, `PB_V1_UNTAGGED`, `PB_V1_AUTO` | `pb_decode_v1`, `pb_decode_v1_report` |
+| LuaJIT module | Both | `textual`, `untagged`, `decode_auto` | `decode_strict` raises; `decode_report` calls a sink |
+| JavaScript module and browser | Both | `textual`, `untagged`, `decodeAuto` or page controls | `decodeStrict`, `decodeReport`, strict checkbox |
+| Elixir library | Both | `mode: :textual`, `untagged: true`, `mode: :auto` | `decode_strict!`, `decode_report` |
+
+Bytewise encoding remains untagged. Automatic decoding accepts either
+whole-value header, or legacy bytewise input. Explicit textual decoding
+needs a matching tag unless the caller requests an untagged payload.
+The shared CLI cases also exercise file envelopes, byte ranges, format
+groups, preservation, hexlike, passthrough and all 256 mapping entries.
+Shell I/O options are not library methods. The browser check runs its page
+controller with injected DOM and file objects, not a rendering engine.
+
 ## CLI behavior
 
 Full CLIs support files/stdin, formatting, preservation modes, mapping reports, passthrough, byte ranges, hexlike encoding, and `.pbf.json` containers. See `--help` and [the main usage reference](README.md#usage) for exact arguments. Data goes to stdout; diagnostics and input-throughput statistics go to stderr.
@@ -178,7 +207,7 @@ Input throughput: 4999.36 MB read in 49.939 s (100.11 MB/s)
 
 MB means decimal input megabytes (1,000,000 bytes), with two decimal places. The rate covers input read, codec work, and output write. It measures bytes read, including the larger encoded input during decoding. Set `PRINTABLE_BINARY_MUTE_STATS=1` to suppress it.
 
-Full CLIs accept `PRINTABLE_BINARY_MAP` for a 256-glyph override. Mapping reports reflect the active map. Rust's tables are compiled in and do not use that runtime override. The raw mapping and optional whitespace-preservation modes remain distinct contracts; compare like modes.
+Runtime map overrides are a separate extension. C, APE, WASM, LuaJIT and Node accept `PRINTABLE_BINARY_MAP`; Zig, the Zig FFI adapter, Rust and Roc use compiled tables. Use the canonical map for interoperable tagged data.
 
 ## Tests and performance
 

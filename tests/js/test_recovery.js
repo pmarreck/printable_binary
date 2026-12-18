@@ -1,7 +1,38 @@
 import assert from 'node:assert/strict';
 import PrintableBinary from '../../js/printable_binary.js';
+import BrowserEntry from '../../printable_binary.js';
+import './test_web.js';
 
 const pb = new PrintableBinary();
+assert.equal(BrowserEntry, PrintableBinary);
+const marker = '\uf000', tag = marker + 'ρΤ1_';
+const textual = {textual:true}, payload = {textual:true, untagged:true}, auto = {decodeAuto:true};
+const bytes = s => new TextEncoder().encode(s);
+assert.equal(pb.encodeString('中文 ¶\n' + marker, textual), tag + '中文 ¶¶' + marker + marker);
+assert.deepEqual(pb.decodeStrict('ρΒ_·¶/ρΒ', auto), Uint8Array.of(0,10));
+assert.deepEqual(pb.decodeStrict('ρΤ_·¶/ρΤ', textual), Uint8Array.of(0,10));
+assert.deepEqual(pb.decodeStrict('␣', payload), bytes('␣'));
+assert.throws(() => pb.decodeStrict('中'));
+assert.throws(() => pb.decodeStrict('中', textual), /MissingTag/);
+assert.throws(() => pb.decodeStrict('ρΤ2_', auto), /UnsupportedVersion/);
+const redundant = pb.encode(bytes('中'));
+for (const malformed of [marker, marker + '␣', '\n', Uint8Array.of(255), redundant]) {
+  assert.throws(() => pb.decodeStrict(malformed, payload), /Invalid encoded input/);
+}
+const wire = bytes(tag + '¶' + redundant);
+assert.deepEqual(pb.decodeText(bytes(tag + '中文 ¶'), {strict:true}).bytes, bytes('中文 \n'));
+assert.deepEqual(pb.decodeText('ρΒ_·¶').bytes, Uint8Array.of(0,10));
+assert.deepEqual(pb.decodeText('  中 ', {mode:'payload', strict:true}).bytes, bytes('  中 '));
+assert.deepEqual(pb.decodeText(Uint8Array.of(0xff, 13)).bytes, Uint8Array.of(0xff, 13));
+assert.throws(() => pb.decodeText(wire, {strict:true}), /Invalid encoded input/);
+assert.equal(pb.decodeText(wire).summary.invalid_events, 1);
+const reported = await pb.decodeReportAsync(wire, auto, async event => {
+  assert.equal(event.bytes.buffer, wire.buffer);
+  assert.deepEqual(event, { type:'error', input_offset:11, output_offset:1,
+    input_length:bytes(redundant).length, output_length:3, bytes:bytes(redundant) });
+});
+assert.deepEqual(reported.bytes, bytes('\n中'));
+assert.equal(reported.summary.invalid_events, 1);
 const error = (input_offset, output_offset, bytes) => ({
   type: 'error', input_offset, output_offset, input_length: bytes.length,
   output_length: bytes.length, bytes,
@@ -37,6 +68,11 @@ map[10] = '💩';
 const custom = new PrintableBinary({ map });
 assert.deepEqual(Array.from(custom.decode(new TextEncoder().encode('💩'))), [10]);
 const all = Uint8Array.from({ length: 256 }, (_, byte) => byte);
+assert.deepEqual(pb.decodeStrict(pb.encode(all)), all);
+for (const input of [all, bytes(tag), bytes(marker), bytes('👨‍👦'), Uint8Array.of(0,255,224,194,182), bytes('中')]) {
+  assert.deepEqual(pb.decodeStrict(pb.encode(input, textual), auto), input);
+  assert.deepEqual(pb.decodeStrict(pb.encode(input, payload), payload), input);
+}
 assert.deepEqual(pb.decode(pb.encode(all)), all, 'exhaustive byte-map inverse');
 for (const options of [{}, { spaces: true }, { stripWhitespace: true }, { spaces: true, stripWhitespace: true }]) {
   const input = Uint8Array.of(255, 32, 0xe0, 0xc2, 0xb6, 9, 128, 65);

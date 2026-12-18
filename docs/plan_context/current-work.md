@@ -1,5 +1,21 @@
 # Current work and retained decisions
 
+## Feature parity, 2026-12-18
+
+At 32304ba seven packaged commands rejected textual encoding. The shared
+installed-product suite now checks all nine against independent fixtures and
+fails when a selected product is missing. Seed 399 exercises 1,000 mutations
+and 742 recovery events with byte offsets, lengths, hex and saturated status.
+Both C-facing archives are linked from standalone consumers. LuaJIT exposes
+strict decoding without importing JSON processing. See the
+[capability matrix](../../README_IMPLEMENTATIONS.md#capability-matrix) for
+library, browser and runtime coverage.
+
+The default alphabet and wire format are unchanged. Runtime custom map
+selection remains implementation-specific pending a policy decision:
+whole-value v1 tags do not identify the map. Mixed-region framing remains
+separate from this work.
+
 ## Cross-platform build migration authorized on 2026-10-23
 
 The accumulated work was published as `f806bca411ef5e1756b13a7ecd5950f4395449a8`

@@ -45,7 +45,7 @@ for (const size of [255, 256, 257, 65539]) {
 	const large = Buffer.alloc(size, 255);
 	check(large, large, [error(0, 0, large.toString('hex'))]);
 }
-if (['Rust', 'Zig'].includes(implementation)) {
+{
 	const tag = Buffer.from('\uf000ρΤ1_');
 	const input = Buffer.concat([tag, Buffer.from('中'), Buffer.from([255, 128]), Buffer.from('A')]);
 	check(input, Buffer.concat([Buffer.from('中'), Buffer.from([255, 128]), Buffer.from('A')]),
@@ -54,7 +54,7 @@ if (['Rust', 'Zig'].includes(implementation)) {
 	check(Buffer.from('\uf000A'), Buffer.from('\uf000A'), [error(0, 0, 'ef8080')], ['--textual', '--untagged']);
 	check(Buffer.from('\n"'), Buffer.from('\n"'), [error(0, 0, '0a22')], ['--textual', '--untagged']);
 }
-if (['Zig', 'FFI', 'C', 'Ape', 'WASM', 'Node', 'LuaJIT', 'Roc'].includes(implementation)) {
+{
 	check(Buffer.from([65, 65, 65, 65, 255, 128, 66]), Buffer.from([255, 128, 66]), [error(4, 0, 'ff80')], ['--start', '4']);
 }
 

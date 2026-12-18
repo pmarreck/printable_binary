@@ -5,6 +5,10 @@ CliCore := {}.{
 	default_options : Options
 	default_options = {
 		decode: False,
+		textual: False,
+		auto_decode: False,
+		untagged: False,
+		raw_input: False,
 		passthrough: False,
 		spaces: False,
 		tabs: False,
@@ -39,7 +43,7 @@ CliCore := {}.{
 		if options.decode and options.spaces and options.strip_whitespace and CliCore.has_indented_spaces_after_newline(input) {
 			$warnings = add_warning($warnings, "spaces after newline are preserved by --spaces while --strip-whitespace is active")
 		}
-		if Bool.not(options.container) {
+		if Bool.not(options.container or options.textual or options.auto_decode) {
 			if options.decode and options.passthrough {
 				$warnings = add_warning($warnings, "--passthrough ignored in decode mode")
 			}
@@ -124,6 +128,10 @@ contains_indented_spaces_after_newline = |input, after_newline| {
 
 Options : {
 	decode : Bool,
+	textual : Bool,
+	auto_decode : Bool,
+	untagged : Bool,
+	raw_input : Bool,
 	passthrough : Bool,
 	spaces : Bool,
 	tabs : Bool,
@@ -178,6 +186,14 @@ parse_args = |args, index, options| {
 				MappingCsv
 			} else if argument == "--decode" or argument == "-d" {
 				parse_args(args, index + 1, { ..options, decode: True })
+			} else if argument == "--decode-auto" {
+				parse_args(args, index + 1, { ..options, decode: True, auto_decode: True })
+			} else if argument == "--textual" {
+				parse_args(args, index + 1, { ..options, textual: True })
+			} else if argument == "--untagged" {
+				parse_args(args, index + 1, { ..options, untagged: True })
+			} else if argument == "--raw-input" {
+				parse_args(args, index + 1, { ..options, raw_input: True })
 			} else if argument == "--spaces" or argument == "-s" {
 				parse_args(args, index + 1, { ..options, spaces: True })
 			} else if argument == "--tabs" or argument == "-t" {

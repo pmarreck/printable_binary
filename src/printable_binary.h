@@ -93,7 +93,7 @@ typedef struct {
 pb_range_result_t pb_apply_range(size_t input_len, int has_start, int64_t start, int has_end, int64_t end);
 
 /* ============================================================================
- * Encode/Decode/Format API (Zig FFI)
+ * Encode/Decode/Format API (standalone C and Zig FFI)
  * ============================================================================ */
 
 /**
@@ -130,7 +130,8 @@ typedef struct {
 } pb_ffi_result_t;
 
 /**
- * Free memory allocated by pb_encode, pb_decode, or pb_format.
+ * Free any successful owned result, including an empty one. Pass the
+ * original data and len together to the same library exactly once.
  *
  * @param ptr Pointer returned by pb_encode/pb_decode/pb_format
  * @param len Length that was returned with the pointer
@@ -207,9 +208,39 @@ typedef struct {
  * Fatal errors have no output; code 2 means callback failure, code 1 means
  * invalid arguments, overflow or allocation failure. Counts are complete only
  * on success. Release successful output with pb_free, including empty output.
- * Available through the Zig C ABI, like pb_decode. */
+ */
 pb_decode_report_t pb_decode_report(const char *input, size_t input_len,
     unsigned int flags, size_t input_base, pb_decode_event_fn callback, void *context);
+
+/* Whole-value v1 codec, available from both backends. On native C, call
+ * pb_init once before concurrent reads. Inputs are borrowed for the call,
+ * NULL only with length zero. Results use pb_free and have no terminator.
+ * Callbacks must return normally, not throw or unwind across the ABI. */
+enum {
+    PB_V1_UNTAGGED = 4, /* encode/decode an explicit textual payload */
+    PB_V1_AUTO = 8,     /* decode tagged textual or tagged/legacy bytewise */
+    PB_V1_GUARD = 16    /* reject leading reserved namespaces on encode */
+};
+enum {
+    PB_V1_INVALID = 3, PB_V1_MISSING = 4, PB_V1_MISMATCH = 5,
+    PB_V1_MALFORMED = 6, PB_V1_VERSION = 7, PB_V1_ALREADY_TAGGED = 8
+};
+
+/** Encode arbitrary bytes. Zero flags includes a textual v1 tag and treats
+ * even a literal leading tag as data. UNTAGGED and GUARD are exclusive. */
+pb_ffi_result_t pb_encode_textual(const char *input, size_t len, unsigned flags);
+
+/** Strict decode. Zero flags requires a tagged textual value. AUTO accepts
+ * PB_DECODE_SPACES_MODE and PB_DECODE_STRIP_WS for bytewise payloads only.
+ * UNTAGGED and AUTO are exclusive. Invalid payloads return PB_V1_INVALID and
+ * no output. Framing failures have their own error codes above. */
+pb_ffi_result_t pb_decode_v1(const char *input, size_t len, unsigned flags);
+
+/** Recover payload errors with the same callback and ownership contract as
+ * pb_decode_report. Input offsets include input_base and any opening tag.
+ * Framing errors are fatal in both decoders. Codes 1 and 2 as above. */
+pb_decode_report_t pb_decode_v1_report(const char *input, size_t len,
+    unsigned flags, size_t input_base, pb_decode_event_fn callback, void *context);
 
 /**
  * Format encoded output into groups for readability.
@@ -312,7 +343,9 @@ int pb_detect_hexlike(const char *input, size_t input_len);
 
 /**
  * Initialize the printable-binary library (C implementation only).
- * Must be called before using pb_validate() with the C implementation.
+ * Must be called before using any mapping operations with the C implementation.
+ * Initialization reads the configured map and follows the CLI's fatal error
+ * policy on allocation failure or malformed map. Initialize once before use.
  * Not needed when using the Zig implementation.
  *
  * @param argv0 Path to the executable (for finding character map), or NULL

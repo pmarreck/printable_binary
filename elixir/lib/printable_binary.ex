@@ -1,6 +1,6 @@
 defmodule PrintableBinary do
   @moduledoc """
-  Bytewise printable-binary decoding with byte-preserving malformed-wire recovery.
+  Bytewise and textual printable-binary with byte-preserving malformed-wire recovery.
   `decode/1` returns bytes, `decode_report/2` streams invalid-span diagnostics, and
   `decode_strict!/2` validates without accepting unknown wire bytes.
 
@@ -10,6 +10,8 @@ defmodule PrintableBinary do
       import PrintableBinary
       @magic ~PB"..."   # decoded to raw bytes at compile time
   """
+
+  alias PrintableBinary.Textual
 
   @map_path Path.expand("../../character_map.txt", __DIR__)
   @external_resource @map_path
@@ -26,6 +28,27 @@ defmodule PrintableBinary do
                  |> Enum.with_index()
                  |> Map.new(fn {glyph, byte} -> {glyph, byte} end)
 
+  @glyphs @glyph_to_byte |> Enum.sort_by(&elem(&1, 1)) |> Enum.map(&elem(&1, 0)) |> List.to_tuple()
+  @maps {@glyphs, Map.delete(@glyph_to_byte, elem(@glyphs, 32))}
+
+  @doc """
+  Encode arbitrary source bytes. Bytewise (default) is untagged; use
+  `mode: :textual` for tagged Unicode-preserving v1 or add
+  `untagged: true` for its payload. Tag-shaped input is always literal.
+  """
+  @spec encode(binary(), keyword()) :: binary()
+  def encode(input, options \\ []) when is_binary(input) do
+    case Map.new(Keyword.validate!(options, mode: :bytewise, spaces: false, untagged: false)) do
+      %{mode: :bytewise, spaces: spaces, untagged: false} when is_boolean(spaces) ->
+        glyphs = if spaces, do: put_elem(@glyphs, 32, " "), else: @glyphs
+        for <<byte <- input>>, into: "", do: elem(glyphs, byte)
+      %{mode: :textual, untagged: untagged, spaces: spaces}
+          when is_boolean(untagged) and is_boolean(spaces) ->
+        Textual.encode(input, untagged, @maps)
+      _ -> raise ArgumentError, "invalid printable-binary encoder options"
+    end
+  end
+
   @doc """
   Decode exact active-map glyph bytes to a raw binary. Every unknown wire byte
   is copied unchanged, including malformed UTF-8, NUL, and raw whitespace.
@@ -33,10 +56,12 @@ defmodule PrintableBinary do
   Use `decode_report/2` for diagnostics or explicit whitespace options, and
   `decode_strict!/2` when accepting only recognized input is required.
   """
-  @spec decode(binary()) :: binary()
-  def decode(input) when is_binary(input) do
-    {:ok, bytes, _summary} = decode_report(input)
-    bytes
+  @spec decode(binary(), keyword()) :: binary()
+  def decode(input, options \\ []) when is_binary(input) do
+    case decode_report(input, options) do
+      {:ok, bytes, _summary} -> bytes
+      {:error, reason} -> raise ArgumentError, "decode failed: #{inspect(reason)}"
+    end
   end
 
   @type error_event :: %{
@@ -49,13 +74,19 @@ defmodule PrintableBinary do
   @type summary :: %{invalid_events: non_neg_integer(), invalid_bytes: non_neg_integer()}
   @type decode_option ::
           {:spaces, boolean()}
+          | {:mode, :bytewise | :textual | :auto}
+          | {:untagged, boolean()}
           | {:strip_whitespace, boolean()}
           | {:input_base, non_neg_integer()}
           | {:on_error, (error_event() -> :ok | {:error, term()})}
 
   @doc """
   Recover bytes and return `{:ok, bytes, summary}`, or `{:error, reason}` if the
-  diagnostic callback fails. Unknown contiguous wire bytes form one event;
+  diagnostic callback fails or a tag is malformed, mismatched or unsupported.
+  `mode: :auto` accepts tagged bytewise or textual and legacy bytewise.
+  `mode: :textual` requires a textual tag unless explicitly untagged.
+  Textual ignores auto mode's bytewise whitespace policy and reports
+  noncanonical spellings with their decoded output. Contiguous errors form one event;
   accepted glyphs and ignored whitespace terminate that event.
 
   Options are `spaces` (accept literal ASCII spaces) and `strip_whitespace`
@@ -75,16 +106,23 @@ defmodule PrintableBinary do
           {:ok, binary(), summary()} | {:error, term()}
   def decode_report(input, options \\ []) when is_binary(input) do
     options = Keyword.validate!(options,
+      mode: :bytewise, untagged: false,
       spaces: false, strip_whitespace: false, input_base: 0, on_error: fn _ -> :ok end)
     config = Map.new(options)
 
-    unless is_boolean(config.spaces) and is_boolean(config.strip_whitespace) and
+    unless config.mode in [:bytewise, :textual, :auto] and is_boolean(config.untagged) and
+             (not config.untagged or config.mode == :textual) and
+             is_boolean(config.spaces) and is_boolean(config.strip_whitespace) and
+             not (config.mode == :textual and config.strip_whitespace) and
              is_integer(config.input_base) and config.input_base >= 0 and
              is_function(config.on_error, 1) do
       raise ArgumentError, "invalid printable-binary decoder options"
     end
 
-    walk(input, input, 0, 0, [], nil, %{invalid_events: 0, invalid_bytes: 0}, config)
+    with {:ok, body, mode, offset} <- Textual.frame(input, config.mode, config.untagged) do
+      active = %{config | mode: mode, input_base: config.input_base + offset}
+      walk(body, body, 0, 0, [], nil, %{invalid_events: 0, invalid_bytes: 0}, active)
+    end
   end
 
   @doc """
@@ -96,13 +134,12 @@ defmodule PrintableBinary do
   """
   @spec decode_strict!(binary(), keyword()) :: binary()
   def decode_strict!(input, options \\ []) when is_binary(input) do
-    options = Keyword.validate!(options, [:spaces, :strip_whitespace, :input_base])
+    options = Keyword.validate!(options, [:mode, :untagged, :spaces, :strip_whitespace, :input_base])
     on_error = fn event ->
       raise ArgumentError,
         "invalid printable-binary wire bytes at offset #{event.input_offset}: #{inspect(event.bytes)}"
     end
-    {:ok, bytes, _summary} = decode_report(input, [{:on_error, on_error} | options])
-    bytes
+    decode(input, [{:on_error, on_error} | options])
   end
 
   defp walk(<<>>, wire, position, output_position, output, pending, summary, config) do
@@ -114,6 +151,11 @@ defmodule PrintableBinary do
 
   defp walk(input, wire, position, output_position, output, pending, summary, config) do
     case token(input, config) do
+      {false, value, consumed, rest} ->
+        pending = pending || {position, output_position}
+        walk(rest, wire, position + consumed, output_position + byte_size(value),
+          [value | output], pending, summary, config)
+
       :invalid ->
         <<_byte, rest::binary>> = input
         pending = pending || {position, output_position}
@@ -122,9 +164,11 @@ defmodule PrintableBinary do
       {value, consumed, rest} ->
         case close_error(wire, position, output_position, output, pending, summary, config) do
           {:ok, output, summary} ->
-            {output, output_position} =
-              if value == :ignored, do: {output, output_position},
-                else: {[value | output], output_position + 1}
+            {output, output_position} = case value do
+              :ignored -> {output, output_position}
+              binary when is_binary(binary) -> {[binary | output], output_position + byte_size(binary)}
+              byte -> {[byte | output], output_position + 1}
+            end
             walk(rest, wire, position + consumed, output_position, output, nil, summary, config)
 
           {:error, _reason} = error -> error
@@ -142,13 +186,21 @@ defmodule PrintableBinary do
       input_length: length, output_length: output_position - output_start, bytes: bytes}
 
     case config.on_error.(event) do
-      :ok -> {:ok, [bytes | output], %{invalid_events: summary.invalid_events + 1,
+      :ok ->
+        recovered = if config.mode == :textual, do: output, else: [bytes | output]
+        {:ok, recovered, %{invalid_events: summary.invalid_events + 1,
         invalid_bytes: summary.invalid_bytes + length}}
       {:error, _reason} = error -> error
       other -> raise ArgumentError, "on_error must return :ok or {:error, reason}, got: #{inspect(other)}"
     end
   end
 
+  defp token(input, %{mode: :textual}) do
+    case Textual.unit(input, @maps) do
+      {true, value, consumed, rest} -> {value, consumed, rest}
+      invalid -> invalid
+    end
+  end
   defp token(<<32, rest::binary>>, %{spaces: true}), do: {32, 1, rest}
   defp token(<<byte, rest::binary>>, %{strip_whitespace: true}) when byte in [32, 9, 13, 10],
     do: {:ignored, 1, rest}

@@ -28,28 +28,90 @@ const DecodeEventFn = *const fn (?*anyopaque, *const DecodeEvent) callconv(.c) c
 export fn pb_decode_report(input: ?[*]const u8, input_len: usize, flags: c_uint,
 	input_base: usize, callback: ?DecodeEventFn, context: ?*anyopaque) callconv(.c) DecodeReport
 {
+	return decodeReport(input, input_len, flags, input_base, callback, context, .bytewise);
+}
+
+const Mode = enum { bytewise, automatic, textual, payload };
+const untagged = 4;
+const automatic = 8;
+const guard = 16;
+fn failedResult(code: c_int) pb.FFIResult {
+	return .{ .data = null, .len = 0, .error_code = code };
+}
+
+export fn pb_encode_textual(input: ?[*]const u8, len: usize, flags: c_uint) callconv(.c) pb.FFIResult {
+	if (input == null and len != 0) return failedResult(1);
+	const bytes = if (len != 0) input.?[0..len] else &.{};
+	if (flags == guard) {
+		const frame = pb.textual.frame(bytes) catch return failedResult(8);
+		if (frame != null) return failedResult(8);
+	}
+	const result = switch (flags) {
+		0, guard => pb.textual.encode(allocation.allocator, bytes),
+		untagged => pb.textual.encodePayload(allocation.allocator, bytes),
+		else => return failedResult(1),
+	} catch return failedResult(1);
+	return .{ .data = result.ptr, .len = result.len, .error_code = 0 };
+}
+
+export fn pb_decode_v1(input: ?[*]const u8, len: usize, flags: c_uint) callconv(.c) pb.FFIResult {
+	const result = pb_decode_v1_report(input, len, flags, 0, null, null);
+	if (result.invalid_events == 0) return result.output;
+	pb_free(result.output.data, result.output.len);
+	return failedResult(3);
+}
+
+export fn pb_decode_v1_report(input: ?[*]const u8, len: usize, flags: c_uint,
+	base: usize, callback: ?DecodeEventFn, context: ?*anyopaque) callconv(.c) DecodeReport
+{
+	const mode: Mode = switch (flags) {
+		0 => .textual,
+		untagged => .payload,
+		automatic...automatic + 3 => .automatic,
+		else => return .{ .output = failedResult(1), .invalid_events = 0, .invalid_bytes = 0 },
+	};
+	return decodeReport(input, len, flags, base, callback, context, mode);
+}
+
+fn decodeReport(input: ?[*]const u8, input_len: usize, flags: c_uint,
+	input_base: usize, callback: ?DecodeEventFn, context: ?*anyopaque, mode: Mode) DecodeReport
+{
 	const failed: DecodeReport = .{ .output = .{ .data = null, .len = 0, .error_code = 1 }, .invalid_events = 0, .invalid_bytes = 0 };
 	if (input == null and input_len != 0) return failed;
+	if (input_len > std.math.maxInt(usize) - input_base) return failed;
 	const Sink = struct {
 		callback: ?DecodeEventFn,
 		context: ?*anyopaque,
+		base: usize,
 		pub fn event(self: *@This(), value: pb.recovery.ErrorEvent) !void {
 			if (self.callback) |emit| {
-				const borrowed: DecodeEvent = .{ .input_offset = value.input_offset, .output_offset = value.output_offset,
+				const borrowed: DecodeEvent = .{ .input_offset = self.base + value.input_offset, .output_offset = value.output_offset,
 					.input_length = value.input_length, .output_length = value.output_length, .bytes = value.bytes.ptr };
 				if (emit(self.context, &borrowed) != 0) return error.SinkFailed;
 			}
 		}
 	};
-	var sink: Sink = .{ .callback = callback, .context = context };
+	var sink: Sink = .{ .callback = callback, .context = context, .base = input_base };
 	const bytes = if (input_len != 0) input.?[0..input_len] else &.{};
-	const decoded = pb.recovery.decodeBytewise(allocation.allocator, bytes, .{
+	const options: pb.recovery.Options = .{
 		.spaces = flags & @intFromEnum(pb.DecodeFlags.spaces_mode) != 0,
 		.strip_whitespace = flags & @intFromEnum(pb.DecodeFlags.strip_whitespace) != 0,
-		.input_base = input_base,
-	}, &sink) catch |err| {
+	};
+	const decoded = switch (mode) {
+		.bytewise => pb.recovery.decodeBytewise(allocation.allocator, bytes, options, &sink),
+		.automatic => pb.recovery.decodeAuto(allocation.allocator, bytes, options, &sink),
+		.textual => pb.recovery.decodeTextual(allocation.allocator, bytes, &sink),
+		.payload => pb.recovery.decodeTextualPayload(allocation.allocator, bytes, &sink),
+	} catch |err| {
 		var result = failed;
-		if (err == error.SinkFailed) result.output.error_code = 2;
+		result.output.error_code = switch (err) {
+			error.SinkFailed => 2,
+			error.MissingTag => 4,
+			error.MismatchedTag => 5,
+			error.MalformedTag => 6,
+			error.UnsupportedVersion => 7,
+			else => 1,
+		};
 		return result;
 	};
 	return .{ .output = .{ .data = decoded.bytes.ptr, .len = decoded.bytes.len, .error_code = 0 },
@@ -344,6 +406,13 @@ fn exerciseFfiLifecycle(allocator: std.mem.Allocator) !void {
 	for (input, 0..) |*byte, index| byte.* = @truncate(index);
 	for ([_]usize{ 0, 1, 2, 255, 256, 257, 8192 }) |len| {
 		const original = input[0..len];
+		const textual = pb_encode_textual(original.ptr, len, 0);
+		const wire = try ffiBytes(textual);
+		defer pb_free(textual.data, textual.len);
+		const strict = pb_decode_v1(wire.ptr, wire.len, 0);
+		const plain = try ffiBytes(strict);
+		defer pb_free(strict.data, strict.len);
+		try std.testing.expectEqualSlices(u8, original, plain);
 		const encoded = pb_encode(original.ptr, len, 0, null, 0);
 		const bytes = try ffiBytes(encoded);
 		defer pb_free(encoded.data, encoded.len);

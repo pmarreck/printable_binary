@@ -33,6 +33,7 @@ while IFS= read -r row; do
 	host_rows[$impl]=$row
 	host_groups+=("$impl")
 done <<< "$rows"
+node "$repo_root/tests/cli/test-parity.mjs" --inventory "$host_products" "$host" "${host_groups[@]}" || exit 1
 check_host_product() {
 	local impl pf variant target builder package entry format product portable_target scratch failures=0
 	IFS='|' read -r impl pf variant target builder package entry format <<< "${host_rows[$1]}"
@@ -43,6 +44,13 @@ check_host_product() {
 	mkdir -p "$HOME" "$TMPDIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" \
 		"$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR" || return 1
 	product="$host_products/$impl"
+	if [[ "$impl" == luajit ]]; then
+		(cd "$scratch" && luajit "$repo_root/tests/lua/test-recovery.lua" "$product/libexec") || return 1
+	fi
+	if [[ "$impl" == ape ]]; then
+		IMPLEMENTATION_TO_TEST="$product/bin/$entry" bash "$repo_root/tests/test_container" || return 1
+	fi
+	node "$repo_root/tests/cli/test-parity.mjs" "$product/bin/$entry" "$canonical_products/$impl/bin/printable-binary" || return 1
 	portable_target=''
 	case "$impl" in ape|wasm) portable_target="$target" ;; esac
 	if [[ "$impl" == wasm ]]; then

@@ -1,5 +1,22 @@
 import Codec
 import Map
+import Textual
+
+expect Textual.encode("中 \n¶␣\u(f000)".to_utf8(), True) == "\u(f000)ρΤ1_中 ¶\u(f000)¶␣\u(f000)\u(f000)".to_utf8()
+
+expect Textual.encode([240, 128, 128, 128, 226, 130], False) == Codec.encode([240, 128, 128, 128, 226, 130], Map.glyphs)
+
+expect Textual.encode("\u(200c)\u(200d)👩".to_utf8(), False) == "\u(200c)\u(200d)👩".to_utf8()
+
+expect Textual.encode("\u(85)\u(200b)\u(e007f)".to_utf8(), False) == Codec.encode("\u(85)\u(200b)\u(e007f)".to_utf8(), Map.glyphs)
+
+expect Textual.decode_strict(Codec.encode("中".to_utf8(), Map.glyphs)) == Err(InvalidPayload)
+
+expect Textual.decode_strict(Textual.encode([224, 194, 182, 255, 65, 128], False)) == Ok([224, 194, 182, 255, 65, 128])
+
+expect Textual.frame("\u(f000)ρΒ_·\u(f000)/ρΒ".to_utf8(), False) == Ok({ textual: False, offset: 8, bytes: "·".to_utf8() })
+
+expect Textual.frame("\u(f000)ρΤ01_".to_utf8(), False) == Err("UnsupportedVersion")
 
 mini_map = [[10], [20, 21], [30, 31, 32]]
 

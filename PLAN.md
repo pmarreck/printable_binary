@@ -2,6 +2,12 @@
 
 History is in [docs/PLAN_LOG.md](docs/PLAN_LOG.md); decisions and current build evidence are in [docs/plan_context/current-work.md](docs/plan_context/current-work.md).
 
+## Feature parity
+
+- [x] Enforce shared textual v1, tags, strict validation and recovery across packaged CLI, browser, ABI and library surfaces, including reusable LuaJIT operations and omission controls. (impact: 10, exposure: 10, upfront: 9, carrying: 5, context: docs/plan_context/current-work.md, done: 2026-12-18T12:00:38.097616251-05:00, id: 01a28a0bbac176b18c886bca0531c791)
+- [x] Audit public capabilities and close Rust file, mapping-report, formatting and container gaps, WASM file input and native ABI exports. Custom map scope is tracked separately. (impact: 5, exposure: 5, upfront: 8, carrying: 5, context: docs/plan_context/current-work.md, done: 2026-12-18T12:00:38.097616251-05:00, id: 01a28a0c15d573689b9f8df3852dd299)
+- [ ] Should runtime map overrides be supported only for untagged bytewise data or also for tagged v1? Decide before extending overrides to compiled-table implementations; tags carry no map ID. (impact: 10, exposure: 1, upfront: 8, carrying: 5, blocker: owner map policy, id: 01a28a156ed573dab9835643ae0d9644)
+
 ## Rust 1.100 toolchain
 
 - [x] Upgrade the shared Nix Rust bundle to 1.100.0 with only the Rust provider input refreshed, preserving Cargo.lock, edition, codec policy and canonical Zig selection; pushed e065b0c and verified all 28 exact-commit CI targets (done 2026-11-18 16:23 EST; context: docs/plan_context/current-work.md).

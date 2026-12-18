@@ -109,6 +109,13 @@ static int lifecycle(const uint8_t *input, size_t len, int retain_result) {
 	buffer_free(&formatted);
 	buffer_free(&decoded);
 	if (!retain_result) buffer_free(&encoded);
+	pb_ffi_result_t wire = pb_encode_textual((const char *)input, len, 0);
+	pb_ffi_result_t strict = pb_decode_v1(wire.data, wire.len, PB_V1_AUTO);
+	correct &= !wire.error_code && !strict.error_code && strict.len == len && !memcmp(strict.data, input, len);
+	pb_free(strict.data, strict.len);
+	pb_free(wire.data, wire.len);
+	pb_ffi_result_t rejected = pb_decode_v1("\xff", 1, PB_V1_UNTAGGED);
+	correct &= rejected.error_code == PB_V1_INVALID && !rejected.data;
 	return correct;
 }
 

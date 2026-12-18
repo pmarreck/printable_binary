@@ -26,8 +26,15 @@ defmodule PrintableBinary.PreparedTests do
 		end
 
 		for {encoded, raw} <- [{all_encoded, all_raw}, {random_encoded, random_raw}] do
-			unless PrintableBinary.decode(File.read!(encoded)) == File.read!(raw) do
-				raise "Elixir decode(Zig encode) mismatch"
+			bytes = File.read!(raw)
+			bytewise = File.read!(encoded)
+			textual = File.read!(raw <> ".textual")
+			unless PrintableBinary.decode(bytewise) == bytes and PrintableBinary.encode(bytes) == bytewise do
+				raise "Elixir bytewise Zig mismatch"
+			end
+			unless PrintableBinary.decode_strict!(textual, mode: :auto) == bytes and
+				PrintableBinary.encode(bytes, mode: :textual) == textual do
+				raise "Elixir textual Zig mismatch"
 			end
 		end
 

@@ -20,7 +20,7 @@ This implementation allows you to view binary data directly in a terminal (it ev
 
 ## Features
 
-- **Multiple Implementations**: Available as a LuaJIT script, native C CLI, Cosmopolitan APE, Zig CLI, Roc CLI, JavaScript module/Node CLI, WebAssembly CLI, and Rust raw codec for maximum flexibility
+- **Multiple Implementations**: Available as a LuaJIT script, native C CLI, Cosmopolitan APE, Zig CLI, Roc CLI, JavaScript module/Node CLI, WebAssembly CLI, and Rust CLI and library for maximum flexibility
 - **Web & Node.js Tooling**: Drag-and-drop browser interface and a Node-based CLI wrapper share the same encode/decode core for cross-platform workflows
 - **Visually Distinct Characters**: Each of the 256 possible byte values maps to a unique, visually distinct UTF-8 character
 - **ASCII Passthrough**: Standard printable ASCII characters (32-126) largely remain themselves for immediate recognition
@@ -56,7 +56,7 @@ The comparative benchmark is intentionally machine-local: it verifies a round tr
 | --- | --- | --- |
 | C, Zig, Roc, LuaJIT, Node | Direct CLI | End-to-end process + file I/O |
 | APE | Clean-environment adapter | End-to-end Cosmopolitan process + file I/O |
-| Rust | stdin adapter around its raw-codec CLI | End-to-end process + stdin/stdout I/O |
+| Rust | stdin adapter | End-to-end process + stdin/stdout I/O |
 | WebAssembly | `wazero run` adapter | End-to-end WASM runtime + CLI I/O |
 
 ```bash
@@ -101,7 +101,7 @@ nix profile install .
 
 # Build the other implementations without changing the canonical command.
 ./build --all-impls
-# See README_IMPLEMENTATIONS.md for each product path and narrower Rust options.
+# See README_IMPLEMENTATIONS.md for each product path.
 
 # Encode binary data
 echo -n "Hello, World!" | printable-binary
@@ -220,9 +220,8 @@ printable-binary -C photo.png > photo.png.pbf.json
 printable-binary -d -C photo.png.pbf.json > photo.png
 ```
 
-Every full implementation understands it (Lua, Node, native C, APE, WASM, Zig, Roc,
-the C-FFI CLI, and the browser demo) and they produce **mutually-decodable**
-containers. The Rust raw codec intentionally operates below this envelope layer.
+All nine CLIs and the browser demo can read and write these containers.
+
 The format is
 **transport-resistant**: the encoded payload is whitespace-agnostic and
 `crc32_encoded` is verified over the canonical (whitespace-stripped) payload —
@@ -281,7 +280,7 @@ printf 'Hi\x00\xff!' | printable-binary -X
 printf 'Hi\x00\xff!' | printable-binary -X | printable-binary -X -d | xxd
 ```
 
-### Textual Mode (Zig and Rust CLIs)
+### Textual Mode (all CLIs)
 
 Use `--textual` for readable multilingual text embedded in arbitrary bytes:
 
@@ -317,7 +316,7 @@ streaming. The [format contract](docs/CODEC_MODES.md) specifies the guarantees.
 
 ### Decode Recovery
 
-All CLI implementations use automatic bytewise recovery. Zig and Rust also
+All CLI implementations use automatic bytewise recovery and also
 provide recovery for textual mode. The Elixir decoder exposes the same
 bytewise policy as a library; its compile-time sigil remains explicitly strict.
 
@@ -349,7 +348,7 @@ Libraries provide reports without requiring JSON formatting:
 | --- | --- | --- |
 | Zig | `recovery.decodeBytewise`, `decodeTextual`, `decodeAuto` | Fallible sink with borrowed spans |
 | Rust | `recovery::decode_bytewise`, `decode_textual`, `decode_auto` | Fallible callback with borrowed spans |
-| Zig C ABI | `pb_decode_report` | C callback; pointer plus explicit byte length |
+| Zig C ABI | `pb_decode_report`, `pb_decode_v1_report` | C callback; pointer plus explicit byte length |
 | JavaScript | `decodeReport`, `decodeReportAsync` | Synchronous or awaited callback with borrowed `Uint8Array` spans |
 | LuaJIT | `decode_report` | Callback with original input and one-based `input_start` |
 | Roc | `Codec.decode_report`, `Codec.next_event` | Pure report and incremental event cursor |
@@ -366,12 +365,18 @@ apply backpressure; its CLI uses that path for pipe-safe diagnostics.
 ### As a Lua Library
 
 ```lua
+-- Source checkout; in a Nix product use <product>/libexec/lua/?.lua
+package.path = "lua/?.lua;" .. package.path
 local PrintableBinary = require("printable_binary")
+
+local wire = PrintableBinary.encode("中文\n", {textual = true})
+local ok, bytes = pcall(PrintableBinary.decode_strict, wire, {decode_auto = true})
+assert(ok and bytes == "中文\n")
 
 -- Encode binary data
 local binary_data = "Hello, World!"
 local encoded = PrintableBinary.encode(binary_data)
-print(encoded)  -- Output: Hello,␣World!
+print(encoded)  -- Output: Hello٫␣Worldǃ
 
 -- Decode back to binary
 local decoded = PrintableBinary.decode(encoded)
@@ -401,7 +406,7 @@ const decodedSpaces = pb.decodeToString(encodedSpaces, { spaces: true });
 
 The same module powers the browser UI and can be run in Node.js (ESM) or bundled for other environments.
 
-### As a Rust Library or Raw-Codec CLI
+### As a Rust Library or CLI
 
 The Rust crate is a compact transport-oriented implementation that generates its
 tables from the same `character_map.txt` at compile time. Its `encode_into` and
@@ -411,7 +416,7 @@ per-message allocation.
 ```bash
 ./build --impl=rust
 
-# The provisional raw-codec CLI is deliberately stdin-only.
+# Accepts named files or stdin.
 # Linux amd64 product path; substitute the declared PF/variant on another host.
 rust-out/linux-amd64/gnu/ReleaseFast/bin/printable-binary-rs < input.bin > encoded.pbt
 rust-out/linux-amd64/gnu/ReleaseFast/bin/printable-binary-rs --decode < encoded.pbt > restored.bin
@@ -428,8 +433,8 @@ decode_into(&encoded, &mut decoded);
 assert_eq!(decoded, b"frame\x00");
 ```
 
-The Rust CLI does not yet implement the full formatting/container/mapping-report
-surface. Use a full CLI when those features are needed; use the Rust crate when
+The Rust CLI supports file arguments, formatting, mapping reports, hexlike
+and containers. Use the Rust crate when
 embedding the raw codec or moving bytes across a Rust↔Zig boundary.
 
 The Rust library also provides the Unicode-preserving **textual v1** codec:
@@ -455,8 +460,8 @@ relax textual canonicality. Propagate `textual::DecodeError` when reading
 untrusted stored values. Library encoders always treat their arguments as raw
 bytes, including literal tag examples; they do not recursively interpret them.
 
-Textual is available in the Rust and Zig libraries and the Zig CLI; the Rust
-stdin CLI remains bytewise. Whole-value tags are supported; mixed-region
+Textual is available across the [implementation matrix](README_IMPLEMENTATIONS.md#capability-matrix).
+Whole-value tags are supported; mixed-region
 excerpt parsing and bounded-memory streaming remain separate integration work.
 See [the format and inverse argument](docs/CODEC_MODES.md).
 
@@ -550,26 +555,25 @@ printable-binary --mappings-json     # machine-readable JSON
 printable-binary --mappings-csv      # spreadsheet-friendly CSV
 ```
 
-Those commands show whichever map is active. To override the defaults, place a `character_map.txt` next to the executable (or set `PRINTABLE_BINARY_MAP`) and rerun the same flags to confirm your changes. The file format is simple: **256 lines of UTF-8, one glyph per byte value starting at 0x00**. No commas, spaces, or indexes—just the literal characters in order. After editing, run `./utils/audit_character_map.lua character_map.txt` (and `./utils/update_eaw_data.sh` when Unicode publishes a new width table) plus `./utils/generate_embedded_map.lua` so the embedded headers stay in sync.
+Those commands show whichever map is active. For C, APE, LuaJIT and Node, place a `character_map.txt` next to the executable (or set `PRINTABLE_BINARY_MAP`) and rerun the same flags to confirm your changes. The file format is simple: **256 lines of UTF-8, one glyph per byte value starting at 0x00**. No commas, spaces, or indexes—just the literal characters in order. After editing, run `./utils/audit_character_map.lua character_map.txt` (and `./utils/update_eaw_data.sh` when Unicode publishes a new width table) plus `./utils/generate_embedded_map.lua` so the embedded headers stay in sync.
 
-The runtime lookup order is:
+For those four implementations the runtime lookup order is:
 
 1. `PRINTABLE_BINARY_MAP` environment variable (path to the file)
-2. A `character_map.txt` sitting next to the executable/module (the selected product's `bin/`, `js/printable_binary.js`, or the WASM directory)
+2. A `character_map.txt` sitting next to the executable/module (the selected product's `bin/`, or `js/printable_binary.js`)
 3. The current working directory
 
 If none of those locations exist, the embedded table is used automatically. Edit
 the file to experiment with alternative glyphs—the LuaJIT, C (native/APE/WASM),
-Zig, and Node.js implementations will all honor the override on their next run.
-The Rust crate instead bakes the source map in at compile time, so rebuild it
+and Node.js implementations honor runtime overrides. The WASM launcher only forwards an explicitly selected `PRINTABLE_BINARY_MAP` file (up to 64 KiB), without mounting host directories.
+Zig, Zig C FFI, Roc and Rust compile in their maps, so rebuild them
 after changing `character_map.txt`.
 
 ### Environment Variables
 
-The full CLIs respect a couple of environment variables (LuaJIT, C, APE, WASM,
-Zig, Node, and tests):
+Environment support depends on the implementation:
 
-- `PRINTABLE_BINARY_MAP` – absolute or relative path to a `character_map.txt` that overrides the embedded table. The lookup order is described above.
+- `PRINTABLE_BINARY_MAP` – absolute or relative path to a `character_map.txt` that overrides the embedded table. Only the runtime-configurable implementations listed above use this setting. Tags do not identify custom maps, so use the canonical table for interchange.
 - `PRINTABLE_BINARY_MUTE_STATS` – set to `1`, `true`, or `yes` to suppress the usual "Encoded …" / "Decoding mode …" statistics that are normally written to stderr. This is handy for scripts that expect clean stderr output while still reusing the default behavior interactively.
 
 The Nix-built WASM launcher inherits host environment variables. When launching the module directly with `wazero run`, pass `--env=PRINTABLE_BINARY_MUTE_STATS=true` (or `--env-inherit`) explicitly. `./build --impl=wasm` retains both launcher and module in the target/profile product.

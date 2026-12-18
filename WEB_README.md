@@ -1,165 +1,65 @@
-# PrintableBinary Web Implementation
+# PrintableBinary in the browser and Node
 
-This directory contains a web-based implementation of the PrintableBinary encoder, allowing you to encode binary files directly in your browser.
+Serve this repository's root with a static web server. Keep `index.html`,
+`character_map.txt`, the top-level `printable_binary.js` entry point and the
+`js/` module directory together under the same URL prefix. The browser fetches
+the mapping once. File conversion takes place locally.
 
-## Files
+## Choosing a format
 
-- **`printable_binary.js`** - JavaScript implementation of the PrintableBinary algorithm
-  - Works in browsers, Deno, and Node.js
-  - Fully compatible with the Lua and C implementations
-  - Handles files up to 2GB
+- **Bytewise** is the default: one glyph per source byte, no tag.
+- **Textual v1** preserves ordinary Unicode, including CJK and spaces. Controls,
+  syntax-sensitive punctuation, reserved glyphs and malformed bytes have
+  reversible spellings. The tagged encoder rejects leading tag-shaped input
+  unless you select “Allow literal leading tags”.
+- **Untagged textual v1** uses the same payload without the header. Select it
+  explicitly when decoding. An untagged value cannot reliably identify its mode.
+- **Container** adds file metadata and CRC-32 checks to bytewise output.
 
-- **`index.html`** - Modern web interface
-  - Drag-and-drop file upload
-  - Progress indicator for large files
-  - Copy to clipboard functionality
-  - Download encoded output
-  - Responsive design
+Auto decoding recognizes either v1 mode tag, a container, or untagged bytewise
+input. A malformed reserved header is an error. Recovery reports the number of
+invalid events and bytes. Strict decoding prevents downloading recovered output.
+File uploads preserve exact wire bytes, even if the preview contains replacement
+characters. Editing the preview switches to its UTF-8 text instead.
 
-- **`tests/js/test_printable_binary.js`** - Comprehensive test suite
-  - 25 tests covering all edge cases
-  - Can be run with Deno or Node.js
+The browser buffers entire results; available memory and engine string limits
+apply. Only large bytewise inputs are read in slices. A textual character may
+span multiple slices, so textual conversion operates on the entire input.
 
-- **`tests/js/test_cross_compat.js`** - Cross-implementation compatibility test
-  - Verifies that JavaScript and Lua implementations produce identical output
+## JavaScript API
 
-## Usage
-
-### Web Interface
-
-1. **Serve the files with a local web server:**
-
-   ```bash
-   # Using Python 3
-   python3 -m http.server 8000
-
-   # Using Deno
-   deno run --allow-net --allow-read https://deno.land/std/http/file_server.ts
-
-   # Using npx (Node.js)
-   npx serve
-   ```
-
-2. **Open in your browser:**
-   ```
-   http://localhost:8000
-   ```
-
-3. **Drop a file or click to browse** - The encoded output will appear in the textarea
-
-4. **Copy or download** the encoded result
-
-### JavaScript API
-
-```javascript
+```js
 import PrintableBinary from './printable_binary.js';
 
-const encoder = new PrintableBinary();
+// In a browser, supply the shared map explicitly.
+const response = await fetch('./character_map.txt');
+if (!response.ok) throw new Error('Cannot load the character map');
+const pb = new PrintableBinary({ map: PrintableBinary.parseMap(await response.text()) });
 
-// Encode binary data
-const binaryData = new Uint8Array([72, 101, 108, 108, 111]);
-const encoded = encoder.encode(binaryData);
-console.log(encoded); // Output: Hello
-
-// Decode back to binary
-const decoded = encoder.decode(encoded);
-console.log(decoded); // Uint8Array([72, 101, 108, 108, 111])
-
-// Convenience methods for strings
-const encoded2 = encoder.encodeString("Hello!");
-const decoded2 = encoder.decodeToString(encoded2);
+const source = new TextEncoder().encode('中文 ¶\n');
+const tagged = pb.encode(source, { textual: true });
+const decoded = pb.decodeStrict(tagged, { decodeAuto: true }); // Uint8Array
+const payload = pb.encode(source, { textual: true, untagged: true });
+const restored = pb.decodeStrict(payload, { textual: true, untagged: true });
 ```
 
-### Testing
+Node can use `new PrintableBinary()` with the bundled map. Keep arbitrary bytes
+in a `Uint8Array` or `ArrayBuffer`. For a JavaScript string, `encodeString`
+checks for unpaired UTF-16 surrogates before encoding. The library treats
+leading tags as literal source input unless passed `guard: true` with tagged
+textual encoding. `PrintableBinary.textualTag` and `PrintableBinary.bytewiseTag`
+are the canonical opener strings.
 
-Run the test suite with Deno:
+`decodeStrict` throws instead of returning partial data. `decodeReport` accepts
+the same codec options and an optional third argument, a callback receiving
+a borrowed byte span and zero-based input/output byte offsets and lengths.
+It returns `{ bytes, summary }`. `decodeReportAsync` awaits each callback.
+The convenience `decode` recovers without returning diagnostics. These methods
+default to bytewise, whereas `decodeText` is the page's auto-routing operation
+with optional `{ mode: 'auto' | 'bytewise' | 'textual' | 'payload', strict: true }`.
 
-```bash
-deno run --allow-read --allow-env tests/js/test_printable_binary.js
-```
-
-Test cross-compatibility with the Lua implementation:
-
-```bash
-deno run --allow-read --allow-run tests/js/test_cross_compat.js
-```
-
-## Features
-
-### JavaScript Implementation
-
-- ✅ Full compatibility with Lua and C implementations
-- ✅ Handles all 256 byte values (0-255)
-- ✅ Proper UTF-8 encoding/decoding
-- ✅ Whitespace and formatting-aware decoding
-- ✅ Works with ArrayBuffer and Uint8Array
-- ✅ Browser, Deno, and Node.js compatible
-- ✅ ES Module and CommonJS support
-
-### Web Interface
-
-- ✅ Modern, responsive design
-- ✅ Drag-and-drop file upload
-- ✅ Handles files up to 2GB
-- ✅ Chunked processing for large files
-- ✅ Progress indicator
-- ✅ Copy to clipboard
-- ✅ Download encoded output
-- ✅ Error handling and validation
-
-## Browser Compatibility
-
-The web interface works in all modern browsers:
-
-- ✅ Chrome/Edge 90+
-- ✅ Firefox 88+
-- ✅ Safari 14+
-- ✅ Opera 76+
-
-Requirements:
-- ES6 Modules support
-- File API
-- Clipboard API (for copy functionality)
-
-## Performance
-
-The JavaScript implementation is optimized for both small and large files:
-
-- **Small files (<10MB)**: Processed in a single pass
-- **Large files (>10MB)**: Processed in 1MB chunks to prevent memory issues
-- **Performance**: ~10,000 bytes encoded in ~1.6ms, decoded in ~3.3ms (Deno)
-
-## Testing
-
-The implementation includes comprehensive tests:
-
-1. **Basic encoding/decoding** - Round-trip tests
-2. **Control characters** - All control characters (0-31)
-3. **Special ASCII** - Shell-safe special characters
-4. **Extended bytes** - All bytes 128-255
-5. **Edge cases** - Empty input, single byte, NUL bytes
-6. **Whitespace handling** - Decoding with spaces/newlines (and `spaces` mode preserving literal spaces)
-7. **Known mappings** - Verification of specific character mappings
-8. **Binary patterns** - Repeating and sequential patterns
-9. **Large data** - Performance test with 10,000 bytes
-10. **Error handling** - Invalid input handling
-11. **Cross-compatibility** - Verification against Lua implementation
-
-All tests pass successfully!
-
-## Architecture
-
-The implementation follows the same algorithm as the Lua and C versions:
-
-1. **Encoding**: Each byte (0-255) maps to a specific UTF-8 character
-2. **Decoding**: UTF-8 characters are matched (longest first) and converted back to bytes
-
-The character mappings are identical across all implementations:
-- Control characters (0-31) → Visual symbols (∅, ¯, «, », etc.)
-- Special ASCII (space, quotes, backslash, etc.) → Safe Unicode alternatives
-- Regular ASCII (33-126) → Mostly unchanged
-- Extended bytes (128-255) → Read from `character_map.txt`, grouped alphabetically so neighbouring bytes share related glyphs
-
-## License
-
-This implementation is part of the PrintableBinary project and follows the same MIT license.
+See [codec contracts](docs/CODEC_MODES.md) for the canonical language and
+framing rules. The complete `./test` entry point runs the JS library and CLI
+checks as well as the page controller with simulated DOM and file adapters.
+These checks do not qualify rendering, clipboard access or browser-specific
+memory limits.

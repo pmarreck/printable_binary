@@ -1,8 +1,8 @@
 # Bytewise and textual codec contracts
 
 Status: the arbitrary-byte textual direction, compact PB fallback, martini
-quoting and default textual tagging are accepted. The Rust library provides the
-first whole-value implementation, followed by the Zig library; other implementations and mixed-region
+quoting and default textual tagging are accepted. All maintained CLIs implement
+whole-value textual v1; mixed-region
 framing/streaming remain separate work. Textual v1 preserves ordinary ASCII spaces and ZWJ/ZWNJ, along with
 combining/variation marks, and encodes other whitespace and format controls.
 This document specifies the payload construction and its mathematical inverse
@@ -147,9 +147,9 @@ scalars before preserving them and validates the complete encoded input before
 token decoding. Four-byte scalars, overlong encodings, surrogate spellings,
 out-of-range values and truncated input are covered by native and independent
 oracle checks. Neither path splits a scalar with a two-byte/UTF-16 code-unit
-loop. JavaScript currently supplies the independent oracle, not a production
-textual mode; other language/runtime ports must audit their own iteration and
-buffer assumptions before exposure.
+loop. The size-study JavaScript oracle is separate from the production
+JavaScript codec. The packaged CLI matrix also exercises scalar and
+buffer boundaries.
 
 Current textual encoders allocate whole-message output; the strict decoders
 also allocate recovered bytes and a canonical re-encoding. Zig checks capacity
@@ -198,8 +198,8 @@ codec dispatch, quoting context and ingress guards need integration tests.
 
 ### Recovery versus canonical validation
 
-All bytewise CLI implementations automatically recover invalid encoded input;
-Zig and Rust additionally implement textual recovery. This is an error-handling
+All CLI implementations automatically recover invalid encoded input in
+both modes. This is an error-handling
 policy, not an expansion of either canonical target language.
 Strict textual library validators remain available. `--strict` CLI decoding
 uses the same recovery diagnostics but emits no decoded payload when errors

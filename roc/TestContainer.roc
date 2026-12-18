@@ -3,6 +3,10 @@ import Map
 
 sample = [0, 9, 10, 13, 32, 65, 255]
 
+# A permissive field reader can round-trip invalid JSON. Exercise the
+# complete wire document, including the separator after byte_length.
+expect Container.encode([], [97, 8, 27, 34], False, Map.glyphs) == "{\n  \"format\": \"printable-binary-file\",\n  \"version\": 1,\n  \"filename\": \"a\\u0008\\u001b\\\"\",\n  \"byte_length\": 0,\n  \"crc32\": \"00000000\",\n  \"crc32_encoded\": \"00000000\",\n  \"data\": \"\"\n}\n".to_utf8()
+
 expect {
 	json = Container.encode(sample, "sample.bin".to_utf8(), False, Map.glyphs)
 	match Container.decode(json, Map.glyphs) {

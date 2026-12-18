@@ -1,6 +1,7 @@
 local saved_arg = arg
+local root = arg[1] or '.'
 arg = nil
-local pb = dofile('bin/printable-binary-luajit')
+local pb = dofile(root .. '/bin/printable-binary-luajit')
 arg = saved_arg
 
 local function check(input, expected, events, options)
@@ -35,4 +36,34 @@ local values = {}
 for byte = 0, 255 do values[#values + 1] = string.char(byte) end
 local all = table.concat(values)
 assert(pb.decode(pb.encode(all)) == all, 'exhaustive byte-map inverse')
+-- The consumer loads a library without hiding its own arguments or using
+-- the CLI. The legacy dofile route above stays covered too.
+package.path = root .. '/lua/?.lua'
+local codec = require("printable_binary")
+local marker, tag = "", "ρΤ1_"
+local textual, payload, auto = {textual=true}, {textual=true, untagged=true}, {decode_auto=true}
+assert(codec.encode("中文 ¶\n" .. marker, textual) == tag .. "中文 ¶¶" .. marker .. marker)
+assert(codec.decode_strict("ρΒ_·¶/ρΒ", auto) == "\0\n")
+assert(codec.decode_strict("ρΤ_·¶/ρΤ", textual) == "\0\n")
+assert(codec.decode_strict("␣", payload) == "␣")
+assert(codec.decode_strict(codec.encode(all)) == all)
+for _, input in ipairs({all, tag, marker, "👨‍👦", "\0\255\224\194\182", "␣", "中"}) do
+  assert(codec.decode_strict(codec.encode(input, textual), auto) == input)
+  assert(codec.decode_strict(codec.encode(input, payload), payload) == input)
+end
+assert(not pcall(codec.decode_strict, "中"))
+assert(not pcall(codec.decode_strict, "中", textual))
+assert(not pcall(codec.decode_strict, "ρΤ2_", auto))
+for _, malformed in ipairs({marker, marker .. "␣", "\n", "\255", codec.encode("中")}) do
+  assert(not pcall(codec.decode_strict, malformed, payload))
+  assert(not pcall(codec.decode_strict, tag .. malformed, auto))
+end
+local redundant = codec.encode("中")
+local wire = tag .. "¶" .. redundant
+local bytes, report = codec.decode_report(wire, auto, function(event)
+  assert(event.input == wire and event.input_offset == 11 and event.input_start == 12)
+  assert(event.output_offset == 1 and event.output_length == 3 and event.input_length == #redundant)
+end)
+assert(bytes == "\n中" and report.invalid_events == 1 and report.invalid_bytes == #redundant)
+print('PASS: LuaJIT strict/automatic codecs, quotes, malformed source and noncanonical recovery')
 print('PASS: LuaJIT bytewise recovery, borrowed spans and sink failures')

@@ -2,5 +2,26 @@
 set -u
 source '@config@'
 execution_pf="$(pb_host_platform "$('@uname@' -s)" "$('@uname@' -m)")" || exit 1
-# This host-derived value replaces caller-provided platform metadata.
-exec '@wazero@' run --env-inherit --env="PRINTABLE_BINARY_EXECUTION_PF=$execution_pf" '@module@' -- "$@"
+# Keep the guest filesystem closed. wazero directory mounts, even :ro,
+# would expose unrelated files. Reuse the guest option parser so a range,
+# -P value, or other non-file operand can never be mistaken for a path.
+runtime=('@wazero@' run --env="PRINTABLE_BINARY_EXECUTION_PF=$execution_pf"
+	--env="PRINTABLE_BINARY_MUTE_STATS=${PRINTABLE_BINARY_MUTE_STATS:-}")
+for arg in "$@"; do
+	[[ "$arg" == -* && "$arg" != -- ]] && continue
+	index="$("${runtime[@]}" --env=PB_WASM_PROBE=1 '@module@' -- "$@" </dev/null 2>/dev/null)" || index=''
+	if [[ "$index" =~ ^[1-9][0-9]*$ ]] && (( index <= $# )); then
+		file=${!index}
+		if [[ -f "$file" || -p "$file" || -c "$file" ]] && { exec 0<"$file"; } 2>/dev/null; then
+			runtime+=(--env=PB_WASM_INPUT=1)
+		fi
+	fi
+	break
+done
+# Transfer only the selected text map, never a directory capability.
+if [[ -n "${PRINTABLE_BINARY_MAP:-}" && -f "$PRINTABLE_BINARY_MAP" && -r "$PRINTABLE_BINARY_MAP" ]]; then
+	map=''
+	IFS= LC_ALL=C read -r -d '' -n 65536 map < "$PRINTABLE_BINARY_MAP" || :
+	runtime+=(--env="PB_WASM_MAP=$map")
+fi
+exec "${runtime[@]}" '@module@' -- "$@"
