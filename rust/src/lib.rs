@@ -18,6 +18,36 @@ pub fn decode_auto(input: &[u8]) -> Result<Vec<u8>, textual::DecodeError> {
 	decode_auto_with_options(input, DecodeOptions::default())
 }
 
+/// Validated per-call alphabet for untagged payloads. Use the same value at
+/// both ends. This never changes the canonical map or tagged v1 data.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Preserve(u128);
+
+impl Preserve {
+    // @big_o {"function":"Preserve::new","id":"ascii_list","n":"list bytes","work":"byte checks","model":"O(n)"}
+    pub fn new(chars: &[u8]) -> Result<Self, &'static str> {
+        let mut bits = 0;
+        for &b in chars {
+            if !(32..=126).contains(&b) {
+                return Err("--preserve requires printable ASCII (0x20..0x7e)");
+            }
+            bits |= 1u128 << b;
+        }
+        Ok(Self(bits))
+    }
+
+    pub fn contains(self, byte: u8) -> bool {
+        byte < 128 && self.0 & (1u128 << byte) != 0
+    }
+
+    // @big_o {"function":"Preserve::encode","id":"bytewise_profile","n":"input bytes","work":"table probes","model":"O(n)"}
+    pub fn encode(self, input: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(encode_bound(input.len()));
+        encode_into_profile(input, &mut out, EncodeOptions::default(), self);
+        out
+    }
+}
+
 /// Legacy options apply only to bytewise values, not canonical textual data.
 pub fn decode_auto_with_options(
 	input: &[u8],
@@ -72,10 +102,14 @@ pub fn encode_into(input: &[u8], out: &mut Vec<u8>) {
 
 /// Encode with explicit options into a cleared, reusable caller-owned buffer.
 pub fn encode_into_with_options(input: &[u8], out: &mut Vec<u8>, options: EncodeOptions) {
+    encode_into_profile(input, out, options, Preserve::default());
+}
+
+fn encode_into_profile(input: &[u8], out: &mut Vec<u8>, options: EncodeOptions, profile: Preserve) {
     out.clear();
     out.reserve(encode_bound(input.len()));
     for &b in input {
-        if options.spaces && b == b' ' {
+        if profile.contains(b) || options.spaces && b == b' ' {
             out.push(b);
             continue;
         }

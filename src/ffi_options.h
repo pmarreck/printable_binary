@@ -15,7 +15,7 @@ typedef struct {
     int format_group;
     int format_groups_per_line;
     int mappings_mode; /* 0=none, 1=table, 2=json, 3=csv */
-    char *preserve_chars;
+    const char *preserve_chars;
     char *input_file;
     bool has_range_start;
     bool has_range_end;
@@ -46,7 +46,7 @@ static void print_usage(const char *name) {
     fprintf(stderr, "  -t, --tabs         Preserve literal tabs\n");
     fprintf(stderr, "  -n, --crlf         Preserve literal CR/LF\n");
     fprintf(stderr, "  -w, --preserve-whitespace  Shorthand for -stn\n");
-    fprintf(stderr, "  -P, --preserve=CHARS       Preserve specific characters\n");
+    fprintf(stderr, "  -P, --preserve=CHARS       Printable ASCII on encode/decode (bytewise or --textual --untagged)\n");
     fprintf(stderr, "\nRange options (select byte range from input before processing):\n");
     fprintf(stderr, "  --range X-Y              Byte range, 0-indexed inclusive (e.g., --range 0-9)\n");
     fprintf(stderr, "  --start X                Start offset (negative = from end, like xxd -s)\n");
@@ -166,7 +166,7 @@ static options_t parse_options(int argc, char *argv[]) {
         .format_group = 8,
         .format_groups_per_line = 10,
         .mappings_mode = 0,
-        .preserve_chars = NULL,
+        .preserve_chars = "",
         .input_file = NULL,
         .has_range_start = false,
         .has_range_end = false,
@@ -208,8 +208,9 @@ static options_t parse_options(int argc, char *argv[]) {
             if (strncmp(name, "format=", 7) == 0) {
                 parse_format_spec(&opts, name + 7);
             } else if (strncmp(name, "preserve=", 9) == 0) {
-                free(opts.preserve_chars);
-                opts.preserve_chars = strdup(name + 9);
+                select_preserve(&opts, name + 9);
+            } else if (!strcmp(name, "preserve")) {
+                select_preserve(&opts, argv[++i]);
             } else if (strcmp(name, "decode") == 0) {
                 opts.decode_mode = true;
             } else if (strcmp(name, "strict") == 0) {
@@ -330,17 +331,8 @@ static options_t parse_options(int argc, char *argv[]) {
                         }
                         break;
                     case 'P':
-                        if (arg[j + 1]) {
-                            free(opts.preserve_chars);
-                            opts.preserve_chars = strdup(arg + j + 1);
-                            j = strlen(arg) - 1;
-                        } else if (i + 1 < argc) {
-                            free(opts.preserve_chars);
-                            opts.preserve_chars = strdup(argv[++i]);
-                        } else {
-                            fprintf(stderr, "Error: -P requires a value\n");
-                            exit(1);
-                        }
+                        select_preserve(&opts, arg[j + 1] ? arg + j + 1 : argv[++i]);
+                        j = strlen(arg) - 1;
                         break;
                     default:
                         fprintf(stderr, "Unknown option: -%c\n", arg[j]);

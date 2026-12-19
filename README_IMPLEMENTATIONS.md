@@ -91,9 +91,8 @@ the same canonical textual v1 format as Rust. A separate test adapter compares
 both libraries against the pinned Unicode oracle over every scalar. Allocation
 failure controls cover the Zig textual ownership path. The CLI exposes explicit
 `--textual`, `--untagged`, `--raw-input` and `--decode-auto` selection; plain
-encoding/`-d` and the C ABI remain bytewise. Tagged-output ingress guards do not
-apply to raw library calls. Mixing textual with formatting/container/preservation
-features is rejected rather than weakening canonicality.
+encoding/`-d` remain bytewise. Tagged-output ingress guards do not
+apply to raw library calls. Textual mode rejects formatting and containers.
 
 The Zig and Rust `recovery` modules return decoded bytes plus exact invalid-event
 and invalid-wire-byte totals, and emit borrowed dual-span events through a
@@ -194,6 +193,20 @@ The shared CLI cases also exercise file envelopes, byte ranges, format
 groups, preservation, hexlike, passthrough and all 256 mapping entries.
 Shell I/O options are not library methods. The browser check runs its page
 controller with injected DOM and file objects, not a rendering engine.
+
+### Printable ASCII profiles
+
+Use the [same profile](docs/CODEC_MODES.md#printable-ascii-profiles) on
+encode and decode. CLI example: `-P ':/\'` in bytewise mode or with
+`--textual --untagged`. Use explicit modes, not auto detection.
+
+| API | Selecting the profile |
+| --- | --- |
+| C or Zig C ABI | Pass pointer and length to `pb_encode_profile`, `pb_decode_profile` (strict) or `pb_decode_profile_report` (recovery). Use flags 0 for bytewise or `PB_PROFILE_TEXTUAL` for textual. Free output with `pb_free`. |
+| Zig | Bytewise `.preserve_chars` on both options structs; textual `encodePayloadPreserve`, `decodePayloadPreserve`, or `recovery.decodeTextualPayloadPreserve`. |
+| Rust | Construct `Preserve::new(b":/")?`. Use its `encode` method or `textual::encode_payload_with`; use `recovery::decode_bytewise_with` or `recovery::decode_textual_payload_with` and require zero invalid events for strict acceptance. |
+| JavaScript, LuaJIT, Elixir | Set the `preserve` string option on both calls. For textual mode also select untagged payloads. |
+| Roc | Validate with `Codec.profile` and pass the resulting mapping to both operations. |
 
 ## CLI behavior
 

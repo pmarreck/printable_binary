@@ -1,4 +1,29 @@
 Codec := {}.{
+	## Build one symmetric alphabet for the encoder, decoder and event cursor.
+	## The old glyph is replaced, not retained as an alternate spelling.
+	profile : List(List(U8)), List(U8), Bool -> Try(List(List(U8)), Str)
+	profile = |mapping, preserved, strip_whitespace| {
+		if List.len(preserved) == 0 {
+			return Ok(mapping)
+		}
+		for byte in preserved {
+			if byte < 32 or byte > 126 {
+				return Err("--preserve requires printable ASCII bytes (0x20 through 0x7e)")
+			}
+			if byte == 32 and strip_whitespace {
+				return Err("preserving space is incompatible with --strip-whitespace")
+			}
+		}
+		var $out = List.with_capacity(List.len(mapping))
+		var $index = 0.U64
+		for glyph in mapping {
+			byte = U64.to_u8_wrap($index)
+			$out = List.append($out, if List.contains(preserved, byte) [byte] else glyph)
+			$index = $index + 1
+		}
+		Ok($out)
+	}
+
 	encode : List(U8), List(List(U8)) -> List(U8)
 	encode = |input, mapping| encode_spaces(input, mapping, False)
 

@@ -274,6 +274,46 @@ defmodule PrintableBinaryTest do
     end
   end
 
+  test "printable ASCII preservation replaces, rather than aliases, a glyph" do
+    opts = [preserve: "!!"]
+    assert encode("!?", opts) == "!" <> encode("?")
+    assert decode_strict!("!", opts) == "!"
+    assert_raise ArgumentError, fn -> decode_strict!("ǃ", opts) end
+    assert report("¶ǃ!", opts) ==
+      {"\nǃ!", %{invalid_events: 1, invalid_bytes: 2}, [event(2, 1, "ǃ")]}
+    assert decode_strict!("ǃ") == "!"
+  end
+
+  test "explicit textual payloads release displaced glyphs and reject redundant quotes" do
+    opts = [mode: :textual, untagged: true, preserve: "!"]
+    assert encode("!ǃ¶", opts) == "!ǃ\uF000¶"
+    assert decode_strict!("!ǃ\uF000¶", opts) == "!ǃ¶"
+    assert_raise ArgumentError, fn -> decode_strict!("\uF000ǃ", opts) end
+    assert report("\uF000ǃ", opts) ==
+      {"\uF000ǃ", %{invalid_events: 1, invalid_bytes: 3}, [event(0, 0, "\uF000")]}
+  end
+
+  test "all printable ASCII can be selected and both modes still invert arbitrary bytes" do
+    profile = :binary.list_to_bin(Enum.to_list(32..126))
+    input = :binary.list_to_bin(Enum.to_list(0..255)) <> IO.iodata_to_binary(canonical_glyphs())
+    for opts <- [[preserve: profile], [mode: :textual, untagged: true, preserve: profile]] do
+      assert encode(profile, opts) == profile
+      assert decode_strict!(encode(input, opts), opts) == input
+    end
+  end
+
+  test "preservation rejects out-of-domain bytes and incompatible modes" do
+    for bad <- [<<0>>, <<31>>, <<127>>, <<255>>, "!é", "\t", "\n", nil] do
+      assert_raise ArgumentError, fn -> encode("", preserve: bad) end
+      assert_raise ArgumentError, fn -> decode_report("", preserve: bad) end
+    end
+    assert_raise ArgumentError, fn -> encode("", mode: :textual, preserve: "!") end
+    assert_raise ArgumentError, fn -> decode_report("", mode: :textual, preserve: "!") end
+    assert_raise ArgumentError, fn -> decode_report("", mode: :auto, preserve: "!") end
+    assert_raise ArgumentError, fn -> decode_report("", strip_whitespace: true, preserve: " ") end
+    assert encode("", mode: :textual, preserve: "") == @tag_text
+  end
+
   defp canonical_glyphs do
     @canonical_map_source
     |> String.split("\n")

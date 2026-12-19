@@ -64,7 +64,8 @@ return function(arg, io, os, ndjson_stderr, PrintableBinary, json_escape)
     io.stderr:write("  -t, --tabs, --preserve-tabs        Preserve literal tabs\n")
     io.stderr:write("  -n, --crlf, --preserve-newlines    Preserve literal CR/LF\n")
     io.stderr:write("  -w, --preserve-whitespace          Preserve all whitespace (spaces, tabs, CR/LF)\n")
-    io.stderr:write("  -P, --preserve <chars>             Preserve specific characters (e.g., -P '!\"')\n")
+    io.stderr:write("  -P, --preserve <chars>             Keep printable ASCII literal on encode and decode\n")
+    io.stderr:write("                                      (bytewise or --textual --untagged; same chars)\n")
     io.stderr:write("  --no-double-encode-check           Skip detection of already-encoded input\n")
     io.stderr:write("\n")
     io.stderr:write("Range options (select byte range from input before processing):\n")
@@ -224,7 +225,7 @@ return function(arg, io, os, ndjson_stderr, PrintableBinary, json_escape)
         io.stderr:write("Error: -P requires an argument\n")
         os.exit(1)
       end
-      preserve_chars = next_arg
+      preserve_chars = PrintableBinary.validate_preserve(next_arg)
       return true  -- consumed next argument
     elseif flag == "X" then
       hexlike_mode = true
@@ -318,14 +319,14 @@ return function(arg, io, os, ndjson_stderr, PrintableBinary, json_escape)
         os.exit(1)
       end
     elseif current_arg:match("^%-%-preserve=") then
-      preserve_chars = current_arg:match("^%-%-preserve=(.*)")
+      preserve_chars = PrintableBinary.validate_preserve(current_arg:match("^%-%-preserve=(.*)"))
     elseif current_arg == "--preserve" then
       i = i + 1
       if not arg[i] then
         io.stderr:write("Error: --preserve requires an argument\n")
         os.exit(1)
       end
-      preserve_chars = arg[i]
+      preserve_chars = PrintableBinary.validate_preserve(arg[i])
     elseif current_arg == "--format" then
       format_mode = true
     elseif current_arg:match("^%-f=") then
@@ -420,9 +421,11 @@ return function(arg, io, os, ndjson_stderr, PrintableBinary, json_escape)
   if strict and not decode_mode then error('--strict requires --decode', 0) end
   if (untagged or raw_input) and not textual then error('--untagged/--raw-input requires --textual', 0) end
   if raw_input and decode_mode then error('--raw-input requires encoding', 0) end
+  PrintableBinary.validate_preserve(preserve_chars, {textual=textual, untagged=untagged,
+    decode_auto=decode_auto, strip_whitespace=strip_whitespace, container=container_mode, hexlike=hexlike_mode})
   if (textual or decode_auto) and (textual and decode_auto or textual and strip_whitespace
-    or hexlike_mode or container_mode or format_mode or passthrough_mode or tabs_mode or crlf_mode
-    or preserve_chars) then error('Incompatible textual/tag-aware options', 0) end
+    or hexlike_mode or container_mode or format_mode or passthrough_mode or tabs_mode or crlf_mode)
+    then error('Incompatible textual/tag-aware options', 0) end
   if format_group > 9007199254740991 or format_groups_per_line > 9007199254740991 then
     error('Format dimensions must be positive safe integers', 0)
   end

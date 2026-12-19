@@ -1,5 +1,7 @@
 //! Textual v1: arbitrary bytes, preserved Unicode, and canonical martini quoting.
 
+use crate::{textual_policy, Preserve, DECODE_1, DECODE_2, DECODE_3, ENCODE, MAP_DATA};
+
 pub const MARKER: &str = "\u{f000}";
 pub const TAG: &[u8] = "\u{f000}ρΤ1_".as_bytes();
 
@@ -42,8 +44,8 @@ fn glyph(byte: u8) -> &'static [u8] {
 	if byte == b' ' {
 		return b" ";
 	}
-	let (offset, length) = crate::ENCODE[byte as usize];
-	&crate::MAP_DATA[offset as usize..offset as usize + length as usize]
+	let (offset, length) = ENCODE[byte as usize];
+	&MAP_DATA[offset as usize..offset as usize + length as usize]
 }
 
 // The input here is already a validated UTF-8 scalar. Space replaces ␣ in the
@@ -51,13 +53,13 @@ fn glyph(byte: u8) -> &'static [u8] {
 fn mapped(bytes: &[u8]) -> Option<u8> {
 	let value = match bytes.len() {
 		1 if bytes[0] == b' ' => return Some(b' '),
-		1 => crate::DECODE_1[bytes[0] as usize],
-		2 => crate::DECODE_2[(bytes[0] & 0x1f) as usize][(bytes[1] & 0x3f) as usize],
+		1 => DECODE_1[bytes[0] as usize],
+		2 => DECODE_2[(bytes[0] & 0x1f) as usize][(bytes[1] & 0x3f) as usize],
 		3 => {
 			let key = (bytes[0] as u32) << 16 | (bytes[1] as u32) << 8 | bytes[2] as u32;
-			crate::DECODE_3
+			DECODE_3
 				.binary_search_by_key(&key, |&(key, _)| key)
-				.map(|index| crate::DECODE_3[index].1 as i16)
+				.map(|index| DECODE_3[index].1 as i16)
 				.unwrap_or(-1)
 		}
 		_ => -1,
@@ -67,7 +69,7 @@ fn mapped(bytes: &[u8]) -> Option<u8> {
 
 fn sensitive(character: char) -> bool {
 	let cp = character as u32;
-	crate::textual_policy::SENSITIVE_RANGES
+	textual_policy::SENSITIVE_RANGES
 		.binary_search_by(|&(first, last)| {
 			if last < cp {
 				std::cmp::Ordering::Less
@@ -82,7 +84,7 @@ fn sensitive(character: char) -> bool {
 
 // The one authoritative spelling of a source unit, shared by encoding and
 // recovery validation. A unit is one valid scalar or one malformed source byte.
-pub(crate) fn encode_unit(bytes: &[u8], character: Option<char>, output: &mut [u8; 12]) -> usize {
+pub(crate) fn encode_unit(profile: Preserve, bytes: &[u8], character: Option<char>, output: &mut [u8; 12]) -> usize {
 	let mut length = 0;
 	let mut append = |part: &[u8]| {
 		output[length..length + part.len()].copy_from_slice(part);
@@ -90,11 +92,12 @@ pub(crate) fn encode_unit(bytes: &[u8], character: Option<char>, output: &mut [u
 	};
 	match character {
 		None => append(glyph(bytes[0])),
+		Some(c) if c.is_ascii() && profile.contains(c as u8) => append(bytes),
 		Some(c) if c.is_ascii() => append(glyph(c as u8)),
 		Some(MARKER_CHAR) => { append(MARKER.as_bytes()); append(bytes); },
 		Some(c) if sensitive(c) => { for &byte in bytes { append(glyph(byte)); } },
 		Some(_) => {
-			if mapped(bytes).is_some() { append(MARKER.as_bytes()); }
+			if mapped(bytes).is_some_and(|byte| !profile.contains(byte)) { append(MARKER.as_bytes()); }
 			append(bytes);
 		},
 	}
@@ -104,12 +107,17 @@ pub(crate) fn encode_unit(bytes: &[u8], character: Option<char>, output: &mut [u
 /// Encode arbitrary bytes as a canonical, untagged textual payload. Source is
 /// always raw; literal markers/tags are quoted rather than interpreted.
 pub fn encode_payload(input: &[u8]) -> Vec<u8> {
+	encode_payload_with(input, Preserve::default())
+}
+
+// @big_o {"function":"textual::encode_payload_with","id":"textual_profile","n":"input bytes","work":"unit visits","model":"O(n)"}
+pub fn encode_payload_with(input: &[u8], profile: Preserve) -> Vec<u8> {
 	let mut output = Vec::with_capacity(input.len().saturating_mul(3));
 	let mut unit = [0u8; 12];
 	for chunk in input.utf8_chunks() {
 		for (offset, character) in chunk.valid().char_indices() {
 			let bytes = &chunk.valid().as_bytes()[offset..offset + character.len_utf8()];
-			let length = encode_unit(bytes, Some(character), &mut unit);
+			let length = encode_unit(profile, bytes, Some(character), &mut unit);
 			output.extend_from_slice(&unit[..length]);
 		}
 		for &byte in chunk.invalid() {

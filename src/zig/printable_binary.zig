@@ -53,12 +53,14 @@ fn buildCharacterMap(comptime text: []const u8) [256][]const u8 {
 }
 
 pub const character_map = buildCharacterMap(@embedFile("character_map.txt"));
+pub const Profile = @import("textual.zig").Profile;
 /// Opt-in canonical Unicode-preserving codec; raw bytewise APIs are unchanged.
 pub const textual = @import("textual.zig").Codec(character_map);
 
 /// Read one tagged value, or legacy untagged bytewise data. Legacy options
 /// never relax textual canonicality; produced bytes are not parsed again.
 pub fn decodeAuto(allocator: std.mem.Allocator, input: []const u8, options: DecodeOptions) ![]u8 {
+	if (options.preserve_chars.len != 0) return error.InvalidPreserve;
 	if (try textual.frame(input)) |frame| {
 		return switch (frame.kind) {
 			.textual => textual.decodePayload(allocator, frame.payload),
@@ -428,6 +430,7 @@ fn encodeDefault(allocator: std.mem.Allocator, input: []const u8) ![]u8 {
 /// disabled formatting switches do not branch inside the per-byte loop.
 /// Caller owns the returned slice and must free it with the same allocator.
 pub fn encode(allocator: std.mem.Allocator, input: []const u8, options: EncodeOptions) ![]u8 {
+    const profile = try Profile.init(options.preserve_chars);
     if (input.len == 0) return try allocator.alloc(u8, 0);
 
     if (!options.spaces and !options.tabs and !options.crlf and options.preserve_chars.len == 0) {
@@ -437,12 +440,6 @@ pub fn encode(allocator: std.mem.Allocator, input: []const u8, options: EncodeOp
     // Pre-allocate worst case: every byte → max 3-byte UTF-8
     var result = try allocator.alloc(u8, input.len * 3);
     errdefer allocator.free(result);
-
-    // Build preserve set
-    var preserve_set = [_]bool{false} ** 256;
-    for (options.preserve_chars) |c| {
-        preserve_set[c] = true;
-    }
 
     var pos: usize = 0;
     for (input) |byte| {
@@ -455,7 +452,7 @@ pub fn encode(allocator: std.mem.Allocator, input: []const u8, options: EncodeOp
         } else if (options.crlf and (byte == '\n' or byte == '\r')) {
             result[pos] = byte;
             pos += 1;
-        } else if (preserve_set[byte]) {
+        } else if (profile.bits[byte]) {
             result[pos] = byte;
             pos += 1;
         } else {
@@ -512,9 +509,9 @@ fn decodeDefault(allocator: std.mem.Allocator, input: []const u8) ![]u8 {
 /// Unrecognized UTF-8 characters pass through unchanged.
 /// Caller owns the returned slice and must free it with the same allocator.
 pub fn decode(allocator: std.mem.Allocator, input: []const u8, options: DecodeOptions) ![]u8 {
-    if (input.len == 0) return try allocator.alloc(u8, 0);
+    if (input.len == 0 and options.preserve_chars.len == 0) return try allocator.alloc(u8, 0);
 
-    if (!options.spaces and !options.strip_whitespace) {
+    if (!options.spaces and !options.strip_whitespace and options.preserve_chars.len == 0) {
         return decodeDefault(allocator, input);
     }
 

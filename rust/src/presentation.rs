@@ -1,6 +1,6 @@
 use crate::json_string;
 use crate::options::Report;
-use printable_binary::encode;
+use printable_binary::{encode, Preserve};
 use std::io::{self, Write};
 
 const OX: &[u8] = "Οχ".as_bytes();
@@ -82,12 +82,13 @@ pub fn likely_encoded(input: &[u8]) -> bool {
 pub fn format_bytes(
     input: &[u8],
     preserve: &str,
+    profile: Preserve,
     spaces: bool,
     format: Option<(usize, usize)>,
 ) -> Vec<u8> {
     let table: Vec<_> = (0..=255)
         .map(|b| {
-            if preserve.as_bytes().contains(&b) || spaces && b == 32 {
+            if profile.contains(b) || preserve.as_bytes().contains(&b) || spaces && b == 32 {
                 vec![b]
             } else {
                 encode(&[b])

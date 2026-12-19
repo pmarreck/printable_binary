@@ -28,13 +28,14 @@ const DecodeEventFn = *const fn (?*anyopaque, *const DecodeEvent) callconv(.c) c
 export fn pb_decode_report(input: ?[*]const u8, input_len: usize, flags: c_uint,
 	input_base: usize, callback: ?DecodeEventFn, context: ?*anyopaque) callconv(.c) DecodeReport
 {
-	return decodeReport(input, input_len, flags, input_base, callback, context, .bytewise);
+	return decodeReport(input, input_len, flags, input_base, callback, context, .bytewise, &.{});
 }
 
 const Mode = enum { bytewise, automatic, textual, payload };
 const untagged = 4;
 const automatic = 8;
 const guard = 16;
+const profile_textual = 32;
 fn failedResult(code: c_int) pb.FFIResult {
 	return .{ .data = null, .len = 0, .error_code = code };
 }
@@ -55,7 +56,10 @@ export fn pb_encode_textual(input: ?[*]const u8, len: usize, flags: c_uint) call
 }
 
 export fn pb_decode_v1(input: ?[*]const u8, len: usize, flags: c_uint) callconv(.c) pb.FFIResult {
-	const result = pb_decode_v1_report(input, len, flags, 0, null, null);
+	return strictResult(pb_decode_v1_report(input, len, flags, 0, null, null));
+}
+
+fn strictResult(result: DecodeReport) pb.FFIResult {
 	if (result.invalid_events == 0) return result.output;
 	pb_free(result.output.data, result.output.len);
 	return failedResult(3);
@@ -70,11 +74,40 @@ export fn pb_decode_v1_report(input: ?[*]const u8, len: usize, flags: c_uint,
 		automatic...automatic + 3 => .automatic,
 		else => return .{ .output = failedResult(1), .invalid_events = 0, .invalid_bytes = 0 },
 	};
-	return decodeReport(input, len, flags, base, callback, context, mode);
+	return decodeReport(input, len, flags, base, callback, context, mode, &.{});
+}
+
+export fn pb_encode_profile(input: ?[*]const u8, len: usize, flags: c_uint,
+	preserve: ?[*]const u8, count: usize) callconv(.c) pb.FFIResult
+{
+	if (flags <= 7) return pb_encode(input, len, flags, preserve, count);
+	if (flags != profile_textual or (input == null and len != 0) or
+		(preserve == null and count != 0)) return failedResult(1);
+	const bytes = if (len != 0) input.?[0..len] else &.{};
+	const chars = if (count != 0) preserve.?[0..count] else &.{};
+	const result = pb.textual.encodePayloadPreserve(allocation.allocator, bytes, chars) catch return failedResult(1);
+	return .{ .data = result.ptr, .len = result.len, .error_code = 0 };
+}
+
+export fn pb_decode_profile(input: ?[*]const u8, len: usize, flags: c_uint,
+	preserve: ?[*]const u8, count: usize) callconv(.c) pb.FFIResult
+{
+	return strictResult(pb_decode_profile_report(input, len, flags, preserve, count, 0, null, null));
+}
+
+export fn pb_decode_profile_report(input: ?[*]const u8, len: usize, flags: c_uint,
+	preserve: ?[*]const u8, count: usize, base: usize, callback: ?DecodeEventFn,
+	context: ?*anyopaque) callconv(.c) DecodeReport
+{
+	if ((preserve == null and count != 0) or (flags > 3 and flags != profile_textual))
+		return .{ .output = failedResult(1), .invalid_events = 0, .invalid_bytes = 0 };
+	const chars = if (count != 0) preserve.?[0..count] else &.{};
+	return decodeReport(input, len, flags, base, callback, context,
+		if (flags == profile_textual) .payload else .bytewise, chars);
 }
 
 fn decodeReport(input: ?[*]const u8, input_len: usize, flags: c_uint,
-	input_base: usize, callback: ?DecodeEventFn, context: ?*anyopaque, mode: Mode) DecodeReport
+	input_base: usize, callback: ?DecodeEventFn, context: ?*anyopaque, mode: Mode, preserve: []const u8) DecodeReport
 {
 	const failed: DecodeReport = .{ .output = .{ .data = null, .len = 0, .error_code = 1 }, .invalid_events = 0, .invalid_bytes = 0 };
 	if (input == null and input_len != 0) return failed;
@@ -94,6 +127,7 @@ fn decodeReport(input: ?[*]const u8, input_len: usize, flags: c_uint,
 	var sink: Sink = .{ .callback = callback, .context = context, .base = input_base };
 	const bytes = if (input_len != 0) input.?[0..input_len] else &.{};
 	const options: pb.recovery.Options = .{
+		.preserve_chars = preserve,
 		.spaces = flags & @intFromEnum(pb.DecodeFlags.spaces_mode) != 0,
 		.strip_whitespace = flags & @intFromEnum(pb.DecodeFlags.strip_whitespace) != 0,
 	};
@@ -101,7 +135,7 @@ fn decodeReport(input: ?[*]const u8, input_len: usize, flags: c_uint,
 		.bytewise => pb.recovery.decodeBytewise(allocation.allocator, bytes, options, &sink),
 		.automatic => pb.recovery.decodeAuto(allocation.allocator, bytes, options, &sink),
 		.textual => pb.recovery.decodeTextual(allocation.allocator, bytes, &sink),
-		.payload => pb.recovery.decodeTextualPayload(allocation.allocator, bytes, &sink),
+		.payload => pb.recovery.decodeTextualPayloadPreserve(allocation.allocator, bytes, preserve, &sink),
 	} catch |err| {
 		var result = failed;
 		result.output.error_code = switch (err) {
@@ -190,6 +224,7 @@ export fn pb_encode(
 	preserve_chars: ?[*]const u8,
 	preserve_chars_len: usize,
 ) callconv(.c) pb.FFIResult {
+	if (preserve_chars == null and preserve_chars_len != 0) return failedResult(1);
 	if (input == null and input_len > 0) {
 		return pb.FFIResult{ .data = null, .len = 0, .error_code = 1 };
 	}

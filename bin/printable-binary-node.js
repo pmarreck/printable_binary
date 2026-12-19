@@ -204,7 +204,7 @@ async function main() {
         const result = await pb.decodeReportAsync(input, {
           spaces: spacesMode,
           stripWhitespace: stripWhitespace,
-          inputOffset, textual, untagged, decodeAuto,
+          inputOffset, textual, untagged, decodeAuto, preserve: preserveChars,
         }, reportEvent);
         const decoded = result.bytes;
         summary = result.summary;

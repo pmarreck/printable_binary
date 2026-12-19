@@ -192,7 +192,7 @@ int main(int argc, char *argv[]) {
     pb_cli_diagnostics_init(argc, argv);
     if (!pb_cli_diag.ndjson) pb_announce_debug_build();
     options_t opts = parse_options(argc, argv);
-    if (!valid_codec_options(&opts, opts.preserve_chars != NULL)) return 1;
+    if (!valid_codec_options(&opts)) return 1;
     if ((pb_cli_diag.ndjson && ((opts.passthrough_mode && !opts.decode_mode) || opts.container_mode || opts.hexlike_mode)) ||
         (opts.strict && (!opts.decode_mode || opts.container_mode || opts.hexlike_mode))) {
         fprintf(stderr, "Error: diagnostic/strict options require ordinary PB mode without passthrough\n");
@@ -387,7 +387,8 @@ int main(int argc, char *argv[]) {
         pb_ffi_result_t result;
         if (opts.hexlike_mode) result = pb_hexlike_decode(input, input_len, opts.spaces_mode ? 1 : 0);
         else {
-            pb_decode_report_t report = pb_decode_report(input, input_len, flags, input_base, pb_cli_event, stderr);
+            pb_decode_report_t report = pb_decode_profile_report(input, input_len, flags,
+                opts.preserve_chars, strlen(opts.preserve_chars), input_base, pb_cli_event, stderr);
             result = report.output;
             invalid_events = report.invalid_events; invalid_bytes = report.invalid_bytes;
         }
@@ -472,14 +473,12 @@ int main(int argc, char *argv[]) {
     if (fflush(stdout) != 0 || ferror(stdout)) {
         fprintf(stderr, "Error: writing decoded/encoded output failed\n");
         free(input);
-        if (opts.preserve_chars) free(opts.preserve_chars);
         return 1;
     }
     fflush(stderr);
     print_input_throughput(stats_enabled, input_bytes_read, throughput_started_at);
     int diagnostic_status = pb_cli_summary(invalid_events, invalid_bytes, input_bytes_read, output_bytes, throughput_now_seconds() - throughput_started_at);
     free(input);
-    if (opts.preserve_chars) free(opts.preserve_chars);
     if (diagnostic_status) return 1;
     return invalid_events < 255 ? (int)invalid_events : 255;
 }

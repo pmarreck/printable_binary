@@ -77,7 +77,7 @@ run! = |options| {
 		fail_mode!("--untagged/--raw-input requires --textual", options.ndjson_stderr)
 	} else if options.raw_input and options.decode {
 		fail_mode!("--raw-input requires textual encoding", options.ndjson_stderr)
-	} else if (options.textual or options.auto_decode) and (options.container or options.hexlike or options.format_group > 0 or options.passthrough or options.tabs or options.crlf or List.len(options.preserve) > 0 or (options.textual and options.strip_whitespace)) {
+	} else if (options.textual or options.auto_decode) and (options.container or options.hexlike or options.format_group > 0 or options.passthrough or options.tabs or options.crlf or (options.textual and options.strip_whitespace)) {
 		fail_mode!("incompatible formatting or preservation options for textual/tag-aware mode", options.ndjson_stderr)
 	} else if options.strict and Bool.not(options.decode) {
 		fail_mode!("--strict requires decode mode", options.ndjson_stderr)
@@ -153,13 +153,15 @@ run_container! = |input, options| {
 run_raw! : List(U8), CliCore.Options, CliCore.Warnings, Textual.Frame, U64 => Try(U64, [Exit(I32)])
 run_raw! = |input, options, warnings, payload, base| {
 	transformed = if options.decode and payload.textual {
-		Textual.decode_report(payload.bytes)
+		Textual.decode_report_with(payload.bytes, options.mapping)
 	} else if payload.textual {
-		{ bytes: Textual.encode(payload.bytes, Bool.not(options.untagged)), report: { invalid_events: 0, invalid_bytes: 0 } }
+		{ bytes: if options.untagged Textual.encode_payload(payload.bytes, options.mapping) else Textual.encode(payload.bytes, True), report: { invalid_events: 0, invalid_bytes: 0 } }
 	} else if options.decode and Bool.not(options.hexlike) {
-		Codec.decode_report(payload.bytes, Map.glyphs, options.spaces, options.strip_whitespace)
+		Codec.decode_report(payload.bytes, options.mapping, options.spaces, options.strip_whitespace)
 	} else {
-		{ bytes: CliCore.transform(input, options, Map.glyphs), report: { invalid_events: 0, invalid_bytes: 0 } }
+		# The active map already encodes preserved ASCII. Avoid rescanning the
+		# entire command-line list for every source byte.
+		{ bytes: CliCore.transform(input, { ..options, preserve: [] }, options.mapping), report: { invalid_events: 0, invalid_bytes: 0 } }
 	}
 	if transformed.report.invalid_events > 0 {
 		write_recovery_events!(payload.bytes, base, { ..options, textual: payload.textual })?
@@ -185,9 +187,9 @@ write_recovery_events! = |input, base, options| {
 	var $done = False
 	while Bool.not($done) {
 		next = if options.textual {
-			Textual.next_event(input, base, $cursor)
+			Textual.next_event_with(input, base, $cursor, options.mapping)
 		} else {
-			Codec.next_event(input, Map.glyphs, options.spaces, options.strip_whitespace, base, $cursor)
+			Codec.next_event(input, options.mapping, options.spaces, options.strip_whitespace, base, $cursor)
 		}
 		match next {
 			Done => { $done = True }
@@ -303,4 +305,4 @@ fail! = |message| {
 	Err(Exit(1))
 }
 
-help_text = "Usage: printable-binary-roc [OPTIONS] [INPUT]\n\nOptions:\n  -d, --decode                 Decode printable-binary input\n  -s, --spaces                 Preserve literal spaces while encoding\n  -t, --tabs                   Preserve literal tabs while encoding\n  -n, --crlf                   Preserve literal CR and LF while encoding\n  -w, --preserve-whitespace    Preserve spaces, tabs, CR, and LF\n  -P, --preserve=CHARS         Preserve selected bytes while encoding\n  -p, --passthrough            Copy original input to stdout; encoded form to stderr\n  -S, --strip-whitespace       Ignore transport whitespace tokens while decoding\n      --textual                Use tagged Unicode-preserving textual v1\n      --decode-auto            Decode either tag or legacy bytewise\n      --untagged               Select a bare textual payload\n      --raw-input              Encode a literal leading tag\n      --strict                 Withhold decoded payload on errors\n      --ndjson-stderr          Emit recovery diagnostics as JSON lines\n  -C, --container              Encode or decode a printable-binary-file container\n      --range START-END        Limit input to an inclusive byte range\n      --start N --end N        Set inclusive range bounds\n      --mappings               Print the character mapping table\n      --mappings-json           Print mapping data as JSON\n      --mappings-csv           Print mapping data as CSV\n      --about                  Print implementation metadata\n  -f, --format NxM          Group raw PB output (bare -f uses 8x10)\n  -X, --hexlike              Uppercase hex runs prefixed by Οχ, not ASCII 0x\n  -h, --help                   Show this help\n\nRaw bytewise decoding preserves unknown bytes and exits with the invalid span count (at most 255). Diagnostics are not supported with --container or --hexlike.\n"
+help_text = "Usage: printable-binary-roc [OPTIONS] [INPUT]\n\nOptions:\n  -d, --decode                 Decode printable-binary input\n  -s, --spaces                 Preserve literal spaces while encoding\n  -t, --tabs                   Preserve literal tabs while encoding\n  -n, --crlf                   Preserve literal CR and LF while encoding\n  -w, --preserve-whitespace    Preserve spaces, tabs, CR, and LF\n  -P, --preserve=CHARS         Preserve printable ASCII on encode/decode (bytewise or untagged textual)\n  -p, --passthrough            Copy original input to stdout; encoded form to stderr\n  -S, --strip-whitespace       Ignore transport whitespace tokens while decoding\n      --textual                Use tagged Unicode-preserving textual v1\n      --decode-auto            Decode either tag or legacy bytewise\n      --untagged               Select a bare textual payload\n      --raw-input              Encode a literal leading tag\n      --strict                 Withhold decoded payload on errors\n      --ndjson-stderr          Emit recovery diagnostics as JSON lines\n  -C, --container              Encode or decode a printable-binary-file container\n      --range START-END        Limit input to an inclusive byte range\n      --start N --end N        Set inclusive range bounds\n      --mappings               Print the character mapping table\n      --mappings-json           Print mapping data as JSON\n      --mappings-csv           Print mapping data as CSV\n      --about                  Print implementation metadata\n  -f, --format NxM          Group raw PB output (bare -f uses 8x10)\n  -X, --hexlike              Uppercase hex runs prefixed by Οχ, not ASCII 0x\n  -h, --help                   Show this help\n\nRaw bytewise decoding preserves unknown bytes and exits with the invalid span count (at most 255). Diagnostics are not supported with --container or --hexlike.\n"

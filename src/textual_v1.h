@@ -62,25 +62,25 @@ static size_t scalar(const uint8_t *s, size_t len) {
     return n;
 }
 
-static int text_mapping(const uint8_t *s, size_t len) {
+static int text_mapping(const uint8_t *s, size_t len, const profile_t *profile) {
     size_t width;
-    int byte = mapped_byte(s, len, &width);
+    int byte = profile_mapping(s, len, &width, profile);
     return byte == ' ' ? -1 : byte;
 }
 
-static bool quotable(const uint8_t *s, size_t n) {
+static bool quotable(const uint8_t *s, size_t n, const profile_t *profile) {
     return n > 1 && ((n == sizeof MARKER - 1 && !memcmp(s, MARKER, n)) ||
-                     text_mapping(s, n) >= 0);
+                     text_mapping(s, n, profile) >= 0);
 }
 
 /* Both the encoder and the canonicality check use a bounded single unit. */
 typedef struct { uint8_t bytes[4 * MAX_UTF8_BYTES]; size_t size, consumed; } text_unit_t;
 
-static text_unit_t encode_unit(const uint8_t *s, size_t len) {
+static text_unit_t encode_unit(const uint8_t *s, size_t len, const profile_t *profile) {
     size_t n = scalar(s, len);
     text_unit_t out = {.consumed = n ? n : 1};
-    if (s[0] == ' ') {
-        out.bytes[out.size++] = ' ';
+    if (s[0] == ' ' || (profile && profile->selected[s[0]])) {
+        out.bytes[out.size++] = s[0];
     } else if (n < 2 || sensitive(decode_utf8_codepoint(s, (uint8_t)n))) {
         for (size_t i = 0; i < out.consumed; i++) {
             utf8_sequence_t entry = encode_table[s[i]];
@@ -88,7 +88,7 @@ static text_unit_t encode_unit(const uint8_t *s, size_t len) {
             out.size += entry.length;
         }
     } else {
-        if (quotable(s, n)) {
+        if (quotable(s, n, profile)) {
             memcpy(out.bytes, MARKER, sizeof MARKER - 1);
             out.size = sizeof MARKER - 1;
         }
@@ -108,7 +108,7 @@ void pb_free(char *ptr, size_t len) {
     free(ptr);
 }
 
-pb_ffi_result_t pb_encode_textual(const char *input, size_t len, unsigned flags) {
+static pb_ffi_result_t encode_text_profile(const char *input, size_t len, unsigned flags, const profile_t *profile) {
     const uint8_t *s = (const uint8_t *)input;
     const size_t header = flags == PB_V1_UNTAGGED ? 0 : sizeof TEXT_TAG - 1;
     pb_ffi_result_t result = {.error_code = 1};
@@ -124,7 +124,7 @@ pb_ffi_result_t pb_encode_textual(const char *input, size_t len, unsigned flags)
     memcpy(result.data, TEXT_TAG, header);
     result.len = header;
     for (size_t i = 0; i < len;) {
-        text_unit_t unit = encode_unit(s + i, len - i);
+        text_unit_t unit = encode_unit(s + i, len - i, profile);
         memcpy(result.data + result.len, unit.bytes, unit.size);
         result.len += unit.size;
         i += unit.consumed;
@@ -133,20 +133,24 @@ pb_ffi_result_t pb_encode_textual(const char *input, size_t len, unsigned flags)
     return result;
 }
 
-static text_unit_t decode_token(const uint8_t *s, size_t len) {
+pb_ffi_result_t pb_encode_textual(const char *input, size_t len, unsigned flags) {
+    return encode_text_profile(input, len, flags, NULL);
+}
+
+static text_unit_t decode_token(const uint8_t *s, size_t len, const profile_t *profile) {
     size_t n = scalar(s, len);
     text_unit_t token = {.bytes = {s[0]}, .consumed = 1, .size = 1};
     if (!n) return token;
     token.consumed = n;
     if (starts(s, n, MARKER)) {
         size_t next = scalar(s + n, len - n);
-        if (quotable(s + n, next)) {
+        if (quotable(s + n, next, profile)) {
             token.consumed += next;
             s += n;
             n = next;
         }
     } else {
-        int byte = text_mapping(s, n);
+        int byte = text_mapping(s, n, profile);
         if (byte >= 0) {
             token.bytes[0] = (uint8_t)byte;
             return token;
@@ -159,14 +163,14 @@ static text_unit_t decode_token(const uint8_t *s, size_t len) {
 
 /* Group up to four decoded byte tokens when together they form a scalar.
  * Its canonical wire spelling can differ even when each token alone is legal. */
-static text_unit_t decode_unit(const uint8_t *s, size_t len) {
-    text_unit_t first = decode_token(s, len);
+static text_unit_t decode_unit(const uint8_t *s, size_t len, const profile_t *profile) {
+    text_unit_t first = decode_token(s, len, profile);
     if (first.size != 1 || first.bytes[0] < 0xc2 || first.bytes[0] > 0xf4) return first;
     size_t count = utf8_sequence_length(first.bytes[0]);
     text_unit_t unit = first;
     while (unit.size < count) {
         if (unit.consumed == len) return first;
-        text_unit_t next = decode_token(s + unit.consumed, len - unit.consumed);
+        text_unit_t next = decode_token(s + unit.consumed, len - unit.consumed, profile);
         if (next.size != 1 || (next.bytes[0] & 0xc0) != 0x80) return first;
         unit.bytes[unit.size++] = next.bytes[0];
         unit.consumed += next.consumed;
@@ -175,7 +179,7 @@ static text_unit_t decode_unit(const uint8_t *s, size_t len) {
 }
 
 static decoded_report_t decode_text(const uint8_t *s, size_t len, size_t base,
-                                    pb_decode_event_fn emit, void *context) {
+                                    pb_decode_event_fn emit, void *context, const profile_t *profile) {
     decoded_report_t report = {0};
     report.bytes.data = malloc(len ? len : 1);
     if (!report.bytes.data) {
@@ -184,8 +188,8 @@ static decoded_report_t decode_text(const uint8_t *s, size_t len, size_t base,
     }
     size_t start = SIZE_MAX, output_start = 0;
     for (size_t i = 0; i < len;) {
-        text_unit_t unit = decode_unit(s + i, len - i);
-        text_unit_t canonical = encode_unit(unit.bytes, unit.size);
+        text_unit_t unit = decode_unit(s + i, len - i, profile);
+        text_unit_t canonical = encode_unit(unit.bytes, unit.size, profile);
         if (canonical.size == unit.consumed && !memcmp(s + i, canonical.bytes, unit.consumed)) {
             report.error_code = close_decode_event(&report, s, &start, i, output_start, base, emit, context);
             if (report.error_code) break;
@@ -242,7 +246,7 @@ pb_decode_report_t pb_decode_v1_report(const char *input, size_t len, unsigned f
     s += frame.start;
     base += frame.start;
     decoded_report_t report = frame.textual
-        ? decode_text(s, frame.len, base, emit, context)
+        ? decode_text(s, frame.len, base, emit, context, NULL)
         : decode_report_data(s, frame.len, flags & PB_DECODE_SPACES_MODE, flags & PB_DECODE_STRIP_WS,
                              base, emit, context);
     result.output.error_code = report.error_code;

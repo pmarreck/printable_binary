@@ -170,16 +170,22 @@ static buffer_t hexlike_decode(const uint8_t *input, size_t input_len, bool *fou
     return output;
 }
 
-// Encode binary data to printable UTF-8
-static void encode_data_into(buffer_t *output, const uint8_t *input, size_t input_len, const options_t *opts,
-                             const char *preserve, size_t count) {
+typedef struct { bool selected[256]; } profile_t;
 
-    // Build a lookup table for preserved characters
-    bool preserve_set[256] = {false};
+static bool init_profile(profile_t *profile, const char *preserve, size_t count) {
+    if (!preserve && count) return false;
+    *profile = (profile_t){0};
     for (size_t j = 0; j < count; j++) {
-        preserve_set[(unsigned char)preserve[j]] = true;
+        uint8_t byte = (uint8_t)preserve[j];
+        if (byte < 32 || byte > 126) return false;
+        profile->selected[byte] = true;
     }
+    return true;
+}
 
+// Encode binary data to printable UTF-8
+static void encode_data_into(buffer_t *output, const uint8_t *input, size_t input_len,
+                             const options_t *opts, const profile_t *profile) {
     for (size_t i = 0; i < input_len; i++) {
         uint8_t byte = input[i];
 
@@ -190,7 +196,7 @@ static void encode_data_into(buffer_t *output, const uint8_t *input, size_t inpu
             buffer_append_char(output, '\t');
         } else if (opts->crlf_mode && (byte == '\n' || byte == '\r')) {
             buffer_append_char(output, (char)byte);
-        } else if (preserve_set[byte]) {
+        } else if (profile->selected[byte]) {
             buffer_append_char(output, (char)byte);
         } else {
             utf8_sequence_t seq = encode_table[byte];
@@ -205,7 +211,10 @@ static buffer_t encode_data(const uint8_t *input, size_t input_len, const option
     buffer_t output;
     // Start with reasonable initial size, will grow as needed
     buffer_init(&output, INITIAL_BUFFER_SIZE);
-    encode_data_into(&output, input, input_len, opts, opts->preserve_chars, strlen(opts->preserve_chars));
+    profile_t profile;
+    const char *chars = opts->preserve_chars ? opts->preserve_chars : "";
+    init_profile(&profile, chars, strlen(chars)); /* validated by the CLI */
+    encode_data_into(&output, input, input_len, opts, &profile);
     buffer_prepare_return(&output);
     return output;
 }
@@ -228,6 +237,15 @@ static int mapped_byte(const uint8_t *input, size_t len, size_t *width) {
         if (decode_entries[mid].key < key) left = mid + 1; else right = mid;
     }
     return -1;
+}
+
+static int profile_mapping(const uint8_t *s, size_t len, size_t *width, const profile_t *profile) {
+    if (profile && profile->selected[s[0]]) {
+        *width = 1;
+        return s[0];
+    }
+    int byte = mapped_byte(s, len, width);
+    return byte >= 0 && profile && profile->selected[byte] ? -1 : byte;
 }
 
 typedef struct {
@@ -254,8 +272,9 @@ static int close_decode_event(decoded_report_t *report, const uint8_t *input,
 }
 
 /* Pure byte policy with a borrowed, fallible event sink. No error list or I/O. */
-static decoded_report_t decode_report_data(const uint8_t *input, size_t len,
-    bool spaces, bool strip, size_t input_base, pb_decode_event_fn emit, void *context)
+static decoded_report_t decode_report_profile(const uint8_t *input, size_t len,
+    bool spaces, bool strip, size_t input_base, pb_decode_event_fn emit, void *context,
+    const profile_t *profile)
 {
     decoded_report_t report = {0};
     if ((input == NULL && len != 0) || len > SIZE_MAX - input_base) {
@@ -275,7 +294,7 @@ static decoded_report_t decode_report_data(const uint8_t *input, size_t len,
         uint8_t byte = input[i];
         bool ignored = strip && (byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n') && !(spaces && byte == ' ');
         size_t width = 1;
-        int mapped = spaces && byte == ' ' ? ' ' : mapped_byte(input + i, len - i, &width);
+        int mapped = spaces && byte == ' ' ? ' ' : profile_mapping(input + i, len - i, &width, profile);
         if (ignored || mapped >= 0) {
             report.error_code = close_decode_event(&report, input, &start, i, output_start, input_base, emit, context);
             if (report.error_code) break;
@@ -292,6 +311,11 @@ static decoded_report_t decode_report_data(const uint8_t *input, size_t len,
     if (report.error_code) buffer_free(&report.bytes);
     else buffer_prepare_return(&report.bytes);
     return report;
+}
+
+static decoded_report_t decode_report_data(const uint8_t *input, size_t len,
+    bool spaces, bool strip, size_t base, pb_decode_event_fn emit, void *context) {
+    return decode_report_profile(input, len, spaces, strip, base, emit, context, NULL);
 }
 
 #include "textual_v1.h"

@@ -410,7 +410,7 @@ if arg then
 
       -- Decode with options (strip_whitespace controls whether whitespace is removed)
       output, summary = PrintableBinary.decode_report(input_data, {
-        textual = textual, untagged = untagged, decode_auto = decode_auto,
+        textual = textual, untagged = untagged, decode_auto = decode_auto, preserve = preserve_chars,
         spaces = spaces_mode,
         strip_whitespace = strip_whitespace,
         input_offset = input_offset,
@@ -470,7 +470,7 @@ if arg then
       local char_count = 0
       local chars_in_group = 0
       local groups_in_line = 0
-      local group_separator = spaces_mode and "\t" or " "
+      local group_separator = (spaces_mode or preserve_chars:find(" ", 1, true)) and "\t" or " "
 
       -- Build preserve set for formatting
       local preserve_set = {}

@@ -243,8 +243,14 @@ fn runCli(init: std.process.Init) !u8 {
         }
         fatalExit();
     };
+    const chars = opts.preserve_chars orelse "";
+    if (chars.len != 0 and (opts.container or opts.hexlike or (opts.codec.active() and !opts.codec.untagged) or
+        (opts.strip_whitespace and std.mem.indexOfScalar(u8, chars, ' ') != null))) {
+        writeStats("Error: --preserve requires untagged data without --container, --hexlike or stripping preserved space\n", .{});
+        fatalExit();
+    }
     if (opts.codec.active() and (opts.container or opts.hexlike or opts.format_mode or opts.passthrough_mode or
-        opts.tabs_mode or opts.crlf_mode or opts.preserve_chars != null or (opts.codec.textual and opts.strip_whitespace)))
+        opts.tabs_mode or opts.crlf_mode or (opts.codec.textual and opts.strip_whitespace)))
     {
         writeStats("Error: incompatible formatting, container or preservation options for textual/tag-aware mode\n", .{});
         fatalExit();
@@ -303,9 +309,9 @@ fn runCli(init: std.process.Init) !u8 {
         const decoded = if (opts.codec.auto_decode)
             try pb.recovery.decodeAuto(allocator, input, .{ .spaces = opts.spaces_mode, .strip_whitespace = opts.strip_whitespace }, &sink)
         else if (opts.codec.textual)
-            (if (opts.codec.untagged) try pb.recovery.decodeTextualPayload(allocator, input, &sink)
+            (if (opts.codec.untagged) try pb.recovery.decodeTextualPayloadPreserve(allocator, input, chars, &sink)
              else try pb.recovery.decodeTextual(allocator, input, &sink))
-        else try pb.recovery.decodeBytewise(allocator, input, .{ .spaces = opts.spaces_mode, .strip_whitespace = opts.strip_whitespace }, &sink);
+        else try pb.recovery.decodeBytewise(allocator, input, .{ .preserve_chars = chars, .spaces = opts.spaces_mode, .strip_whitespace = opts.strip_whitespace }, &sink);
         defer allocator.free(decoded.bytes);
         g_recovery_summary = decoded.summary;
         if (!opts.strict or decoded.summary.invalid_events == 0) try writeOutput(io, decoded.bytes, false);
@@ -322,6 +328,7 @@ fn runCli(init: std.process.Init) !u8 {
 
     if (opts.codec.active()) {
         const output = cli_textual.convert(allocator, input, opts.codec, opts.decode_mode, .{
+            .preserve_chars = chars,
             .spaces = opts.spaces_mode,
             .strip_whitespace = opts.strip_whitespace,
         }) catch |err| {

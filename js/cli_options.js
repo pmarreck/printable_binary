@@ -1,3 +1,5 @@
+import { validatePreserve } from './profile.js';
+
 function printUsage() {
   const progname = process.argv[1]
     ? process.argv[1].split('/').slice(-1)[0]
@@ -14,7 +16,8 @@ Options:
   -t, --tabs            Preserve literal tabs on encode
   -n, --crlf            Preserve literal CR/LF on encode
   -w, --preserve-whitespace  Preserve all whitespace (spaces + tabs + CRLF)
-  -P, --preserve=CHARS  Preserve specific characters on encode
+  -P, --preserve=CHARS  Map printable ASCII to itself on encode and decode
+                        (bytewise or --textual --untagged; use the same CHARS)
   -S, --strip-whitespace  Ignore transport whitespace without joining glyph fragments
   --strict             Report invalid decode input without emitting payload
   --ndjson-stderr       Emit JSON error events and a final summary on stderr
@@ -146,7 +149,7 @@ export function parseArgs(argv, ndjsonStderr) {
   let stripWhitespace = false;
   let tabsMode = false;
   let crlfMode = false;
-  let preserveChars = null;
+  let preserveChars = '';
   let textual = false, untagged = false, rawInput = false, decodeAuto = false;
   let hexlikeMode = false;
   let containerMode = false;
@@ -220,9 +223,9 @@ export function parseArgs(argv, ndjsonStderr) {
       if (i + 1 >= argv.length) {
         throw new Error('--preserve requires a value');
       }
-      preserveChars = argv[++i];
+      preserveChars = validatePreserve(argv[++i]);
     } else if (arg.startsWith('--preserve=')) {
-      preserveChars = arg.slice(11);
+      preserveChars = validatePreserve(arg.slice(11));
     } else if (arg === '-X' || arg === '--hexlike') {
       hexlikeMode = true;
     } else if (arg === '-C' || arg === '--container') {
@@ -263,8 +266,14 @@ export function parseArgs(argv, ndjsonStderr) {
     } else if (arg.startsWith('-') && !arg.startsWith('--') && arg.length > 2) {
       // Combined short flags like -stn
       const flags = arg.slice(1);
-      for (const ch of flags) {
+      for (let j = 0; j < flags.length; j++) {
+        const ch = flags[j];
         switch (ch) {
+          case 'P':
+            if (j + 1 === flags.length && i + 1 === argv.length) throw new Error('-P requires a value');
+            preserveChars = validatePreserve(flags.slice(j + 1) || argv[++i]);
+            j = flags.length;
+            break;
           case 's': spacesMode = true; break;
           case 't': tabsMode = true; break;
           case 'n': crlfMode = true; break;
@@ -299,8 +308,10 @@ export function parseArgs(argv, ndjsonStderr) {
 
   if ((untagged || rawInput) && !textual) throw new Error('--untagged/--raw-input requires --textual');
   if (rawInput && decodeMode) throw new Error('--raw-input requires encoding');
+  validatePreserve(preserveChars, { textual, untagged, decodeAuto, stripWhitespace,
+    container: containerMode, hexlike: hexlikeMode });
   if ((textual || decodeAuto) && ((textual && (decodeAuto || stripWhitespace)) || hexlikeMode ||
-      containerMode || formatSpec !== null || passthrough || tabsMode || crlfMode || preserveChars !== null)) {
+      containerMode || formatSpec !== null || passthrough || tabsMode || crlfMode)) {
     throw new Error('Incompatible textual/tag-aware options');
   }
   if (strict && !decodeMode) throw new Error('--strict requires --decode');

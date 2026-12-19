@@ -42,6 +42,36 @@ package.path = root .. '/lua/?.lua'
 local codec = require("printable_binary")
 local marker, tag = "", "ρΤ1_"
 local textual, payload, auto = {textual=true}, {textual=true, untagged=true}, {decode_auto=true}
+local printable = all:sub(33,127)
+local profile = {preserve=printable .. '""'}
+local readable = {preserve=profile.preserve, textual=true, untagged=true}
+check(printable, printable, {}, profile)
+for _, opts in ipairs({profile, readable}) do
+  assert(codec.encode(printable, opts) == printable)
+  assert(codec.decode_strict(printable, opts) == printable)
+end
+for _, entry in ipairs(codec.get_mappings()) do
+  local glyph = entry.mapping
+  if entry.byte >= 32 and entry.byte <= 126 and glyph ~= string.char(entry.byte) then
+    check(glyph, glyph, {{0,0,glyph}}, profile)
+    assert(not pcall(codec.decode_strict, glyph, profile))
+    assert(codec.encode(glyph, readable) == glyph)
+    assert(codec.decode_strict(glyph, readable) == glyph)
+    assert(not pcall(codec.decode_strict, marker .. glyph, readable))
+  end
+end
+assert(codec.encode('"') == 'ˮ', 'preserve must not mutate the base codec')
+for _, preserve in ipairs({'\0','\n','\31','\127','é','中','x\t','🙂'}) do
+  assert(not pcall(codec.encode, '', {preserve=preserve}))
+  assert(not pcall(codec.decode, '', {preserve=preserve}))
+end
+for _, opts in ipairs({{textual=true,preserve='!'}, {decode_auto=true,preserve='!'},
+    {strip_whitespace=true,preserve=' '}}) do
+  assert(not pcall(codec.decode, '', opts))
+end
+assert(not pcall(codec.encode, '', {textual=true,preserve='!'}))
+assert(not pcall(codec.hexlike_encode, '', profile))
+assert(not pcall(codec.hexlike_decode, '', profile))
 assert(codec.encode("中文 ¶\n" .. marker, textual) == tag .. "中文 ¶¶" .. marker .. marker)
 assert(codec.decode_strict("ρΒ_·¶/ρΒ", auto) == "\0\n")
 assert(codec.decode_strict("ρΤ_·¶/ρΤ", textual) == "\0\n")

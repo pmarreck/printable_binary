@@ -139,8 +139,8 @@ printable-binary -d --spaces --strip-whitespace encoded_with_spaces.txt > restor
 # Preserve all whitespace (shorthand for -s -t -n)
 printable-binary -w input.bin > with_whitespace.txt
 
-# Preserve specific characters (e.g., keep ! and " literal)
-printable-binary -p '!"' input.bin > preserved.txt
+# Keep the colon literal while encoding the exclamation point
+printf 'a:b!' | printable-binary -P ':'  # a:bǃ
 
 # Decode block-formatted input (strip whitespace separators first)
 printable-binary -d -S formatted_encoded.txt > original.bin
@@ -153,6 +153,18 @@ echo -n "Hello, World!" | printable-binary --passthrough 2>encoded.txt | wc -c
 # Use the canonical compiled Zig implementation for large inputs
 printable-binary large_file.bin > encoded_large.txt
 ```
+
+Uppercase `-P` (`--preserve`) keeps selected printable ASCII characters
+(space through `~`) literal. Give **the same list to both ends**. A repeated
+flag replaces the previous list. Lowercase `-p` is for pipe inspection.
+
+```bash
+printf '%s' 'a:b/c\d!' | printable-binary -P ':/\' | printable-binary -d --strict -P ':/\'
+```
+
+This also works with `--textual --untagged` on both sides. Tags do not
+identify custom profiles. Don't strip whitespace when preserving a space.
+See [why the mapping stays reversible](docs/CODEC_MODES.md#printable-ascii-profiles).
 
 Every CLI writes a final stderr line for informal comparisons:
 
@@ -307,7 +319,7 @@ out-of-band. Tagged textual encoding rejects a leading reserved tag; use
 unconditional. `--no-double-encode-check` does not bypass the tag guard.
 
 Textual cannot be combined with formatting, containers, passthrough, tab/newline
-preservation or arbitrary `--preserve` options. `--spaces` is redundant and
+preservation or tagged `--preserve` profiles. `--spaces` is redundant and
 permitted. `--decode-auto` applies legacy whitespace options only to bytewise
 values. Ranges and statistics count input bytes, not characters or display
 columns. CJK/emoji can span columns and combining marks can occupy none.

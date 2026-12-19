@@ -2,6 +2,30 @@ import Codec
 import Map
 import Textual
 
+expect {
+	match Codec.profile(Map.glyphs, "!!".to_utf8(), False) {
+		Err(_) => False
+		Ok(mapping) => {
+			result = Codec.decode_report("!ǃ".to_utf8(), mapping, False, False)
+			result.bytes == "!ǃ".to_utf8() and result.report == { invalid_events: 1, invalid_bytes: 2 }
+				and Codec.encode([33], mapping) == [33]
+		}
+	}
+}
+
+expect {
+	match Codec.profile(Map.glyphs, "!!".to_utf8(), False) {
+		Err(_) => False
+		Ok(mapping) => {
+			source = "!ǃ¶".to_utf8()
+			payload = "!ǃ\u(f000)¶".to_utf8()
+			Textual.encode_payload(source, mapping) == payload
+				and Textual.decode_strict_with(payload, mapping) == Ok(source)
+				and Textual.decode_strict_with("\u(f000)ǃ".to_utf8(), mapping) == Err(InvalidPayload)
+		}
+	}
+}
+
 expect Textual.encode("中 \n¶␣\u(f000)".to_utf8(), True) == "\u(f000)ρΤ1_中 ¶\u(f000)¶␣\u(f000)\u(f000)".to_utf8()
 
 expect Textual.encode([240, 128, 128, 128, 226, 130], False) == Codec.encode([240, 128, 128, 128, 226, 130], Map.glyphs)

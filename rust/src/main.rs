@@ -7,7 +7,9 @@ mod presentation;
 use crate::container::{pack, unpack};
 use crate::options::{Options, Report, HELP};
 use crate::presentation::{format_bytes, has_hex, hexlike, likely_encoded, mappings, unhex};
-use printable_binary::{encode_with_options, recovery, textual, DecodeOptions, EncodeOptions};
+use printable_binary::{
+    encode_with_options, recovery, textual, DecodeOptions, EncodeOptions, Preserve,
+};
 use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -167,12 +169,12 @@ fn run(args: &[String], stderr: &mut impl Write) -> Result<u8, Box<dyn std::erro
             recovery::decode_auto(&input, decode_options, emit)?
         } else if options.textual {
             if options.untagged {
-                recovery::decode_textual_payload(&input, emit)?
+                recovery::decode_textual_payload_with(input, options.profile, emit)?
             } else {
                 recovery::decode_textual(&input, emit)?
             }
         } else {
-            recovery::decode_bytewise(&input, decode_options, emit)?
+            recovery::decode_bytewise_with(input, decode_options, options.profile, emit)?
         }
     } else {
         let bytes = if options.textual {
@@ -182,12 +184,23 @@ fn run(args: &[String], stderr: &mut impl Write) -> Result<u8, Box<dyn std::erro
                 );
             }
             if options.untagged {
-                textual::encode_payload(&input)
+                textual::encode_payload_with(input, options.profile)
             } else {
                 textual::encode(&input)
             }
-        } else if options.format.is_some() || !options.preserve.is_empty() {
-            format_bytes(input, &options.preserve, options.spaces, options.format)
+        } else if options.format.is_some()
+            || !options.preserve.is_empty()
+            || options.spaces && options.profile != Preserve::default()
+        {
+            format_bytes(
+                input,
+                &options.preserve,
+                options.profile,
+                options.spaces,
+                options.format,
+            )
+        } else if options.profile != Preserve::default() && !options.spaces {
+            options.profile.encode(input)
         } else {
             encode_with_options(
                 input,

@@ -32,6 +32,29 @@ and U+200D excluded from the sensitive set. Textual uses the existing byte map
 with byte 32 mapping to literal ASCII space; the unused space glyph `␣` is
 therefore ordinary preserved text, not a textual replacement glyph.
 
+## Printable ASCII profiles
+
+For an untagged payload choose any subset `P` of bytes 32 through 126.
+Set `g_P(b) = b` (as an ASCII scalar) when `b` belongs to `P`, and use
+`g(b)` otherwise. Apply the same profile to both directions. Textual mode
+already includes space. Repetition and order within a list have no effect.
+
+**Why this is bijective.** Two selected bytes have distinct literal values.
+Two unselected bytes retain distinct glyphs. A selected byte cannot collide
+with an unselected byte: the original table never assigns an ASCII scalar
+to a different byte. No selection introduces the marker. Thus every such
+table has 256 distinct entries, and the payload proofs below still apply
+using its own alphabet and reserved set. This assumes a valid base map,
+no added formatting or whitespace stripping, and strict canonical decoding.
+
+For example, selecting `:` makes `:` its only bytewise spelling. The old
+glyph `꞉` is outside that bytewise alphabet. In textual mode it becomes
+ordinary Unicode: it represents its own UTF-8 bytes, and quoting it is now
+noncanonical. A decoder using the default map could mistake it for a colon.
+Profiles are never inferred. V1 tags and file containers carry no profile
+identifier, so the CLI rejects nonempty lists with those formats, automatic
+mode selection or hexlike mode.
+
 ## Bytewise payload
 
 Replace each source byte `b` with `g(b)`. The canonical target language is `A*`,
@@ -139,7 +162,7 @@ column width from a scalar. The CLI integration enforces that separation.
 | Output scalar count | One scalar per source byte | Variable; quotes and Unicode preservation change counts |
 | Display columns | Depends on the selected glyphs and font | Variable: CJK, combining marks, joiners and emoji need grapheme/font-aware layout |
 | Encoded buffer bound | Current table: at most three bytes per source byte | At most three bytes per source byte, plus nine for the canonical tag |
-| Formatting/preservation flags | Existing bytewise policy | No bytewise formatting, container or extra preservation flags; ordinary spaces are fixed policy |
+| Formatting/preservation flags | Existing bytewise policy plus printable ASCII profiles | Printable ASCII profiles only for explicit untagged payloads; ordinary spaces are fixed policy |
 | Identification | Canonical payload uses the 256-glyph alphabet | Use a tag or explicit external mode; alphabet containment is insufficient |
 
 Rust uses standard UTF-8 chunks and scalar iteration; Zig validates complete

@@ -12,6 +12,7 @@ pub struct Options {
     pub strict: bool,
     pub ndjson: bool,
     pub preserve: String,
+    pub profile: Preserve,
     pub passthrough: bool,
     pub hex: bool,
     pub container: bool,
@@ -45,7 +46,7 @@ Options:
   -t, --tabs             Preserve tabs
   -n, --crlf             Preserve CR and LF
   -w, --preserve-whitespace   Preserve all four
-  -P, --preserve CHARS   Preserve specified ASCII characters
+  -P, --preserve CHARS   Keep printable ASCII on both sides (untagged only)
   -S, --strip-whitespace Ignore transport whitespace
   -p, --passthrough      Send input to stdout, encoded bytes to stderr
   -X, --hexlike          Encode/decode hex runs marked with Greek Οχ
@@ -132,7 +133,7 @@ impl Options {
                     continue;
                 }
                 "--preserve" | "-P" => {
-                    o.preserve.push_str(required()?);
+                    o.profile = Preserve::new(required()?.as_bytes())?;
                     continue;
                 }
                 "--format" | "-f" => {
@@ -234,6 +235,15 @@ impl Options {
                 }
             }
         }
+        if o.profile != Preserve::default()
+            && (o.container
+                || o.hex
+                || o.auto
+                || o.textual && !o.untagged
+                || o.strip && o.profile.contains(b' '))
+        {
+            return Err("--preserve requires untagged data without --container, --hexlike or stripping preserved space".into());
+        }
         if o.container && !o.preserve.is_empty() {
             return Err("incompatible preservation and container options".into());
         }
@@ -263,3 +273,4 @@ impl Options {
         }
     }
 }
+use printable_binary::Preserve;

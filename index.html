@@ -194,6 +194,10 @@
             <span><code>.pbf.json</code> container<br><span class="fo-note">Keeps the filename, modified date &amp; a self-check (CRC-32) so Decode can restore the original file exactly.</span></span>
           </label>
           <label><input type="checkbox" id="rawInput"> Allow literal leading tags in tagged textual input</label>
+          <label>Keep these printable ASCII characters literal
+            <input type="text" id="encodePreserve" autocomplete="off" spellcheck="false">
+          </label>
+          <span class="fo-note">Bytewise or untagged textual only. Use the same characters when decoding.</span>
         </div>
 
         <div class="output-section">
@@ -224,6 +228,10 @@
             </select>
           </label>
           <label><input type="checkbox" id="strictDecode"> Strict: reject invalid input instead of recovering</label>
+          <label>Literal ASCII characters chosen on encode
+            <input type="text" id="decodePreserve" autocomplete="off" spellcheck="false">
+          </label>
+          <span class="fo-note">Select untagged bytewise or untagged textual to use this setting.</span>
         </div>
         <textarea id="decodeInput" placeholder="Paste printable-binary text, or a whole .pbf.json container ({&quot;format&quot;:&quot;printable-binary-file&quot;,…}) here…"></textarea>
         <div class="or-sep">or drop a file</div>
@@ -327,13 +335,13 @@
     }
 
     // ------------------------------- ENCODE -------------------------------
-    async function processFileInChunks(file) {
+    async function processFileInChunks(file, preserve) {
       const chunkSize = 1024 * 1024;
       const chunks = Math.ceil(file.size / chunkSize);
       let offset = 0; const results = [];
       for (let i = 0; i < chunks; i++) {
         const buf = await file.slice(offset, offset + chunkSize).arrayBuffer();
-        results.push(encoder.encode(new Uint8Array(buf)));
+        results.push(encoder.encode(new Uint8Array(buf), {preserve}));
         offset += chunkSize;
         updateProgress(Math.round(((i + 1) / chunks) * 100));
       }
@@ -363,12 +371,13 @@
       try {
         const start = performance.now();
         const fmt = encodeFormat();
+        const preserve = $('encodePreserve').value;
 
         if (fmt === 'container') {
           updateProgress(40);
           const bytes = new Uint8Array(await file.arrayBuffer());
           if (current !== encoding) return;
-          const container = encoder.encodeToContainer(bytes, { filename: file.name, modified_ms: file.lastModified, mime: file.type || undefined });
+          const container = encoder.encodeToContainer(bytes, { filename: file.name, modified_ms: file.lastModified, mime: file.type || undefined }, {preserve});
           const json = JSON.stringify(container, null, 2);
           updateProgress(100);
           const dur = ((performance.now() - start) / 1000).toFixed(2);
@@ -381,7 +390,7 @@
           encClearBtn.disabled = false;
         } else {
           let encoded;
-          if (fmt === 'text' && file.size > 10 * 1024 * 1024) encoded = await processFileInChunks(file);
+          if (fmt === 'text' && file.size > 10 * 1024 * 1024) encoded = await processFileInChunks(file, preserve);
           else {
             // Textual UTF-8 source units may straddle arbitrary file slices.
             updateProgress(50);
@@ -390,7 +399,7 @@
             if (fmt === 'textual' && !$('rawInput').checked && encoder.hasLeadingTag(input)) {
               throw new Error('Input starts with a reserved tag. Enable “Allow literal leading tags” to encode it.');
             }
-            encoded = encoder.encode(input, { textual: fmt !== 'text', untagged: fmt === 'payload' });
+            encoded = encoder.encode(input, { textual: fmt !== 'text', untagged: fmt === 'payload', preserve });
             updateProgress(100);
           }
           if (current !== encoding) return;
@@ -447,7 +456,8 @@
       try {
         errorMessage.classList.remove('visible');
         const start = performance.now();
-        const res = encoder.decodeText(text, {mode: $('decodeMode').value, strict: $('strictDecode').checked});
+        const res = encoder.decodeText(text, {mode: $('decodeMode').value, strict: $('strictDecode').checked,
+          preserve: $('decodePreserve').value});
         const dur = ((performance.now() - start) / 1000).toFixed(2);
         renderMeta(res);
         decStats.textContent = `Decoded ${formatFileSize(res.bytes.length)} in ${dur}s — ready to download as “${res.filename}”.`;
@@ -525,6 +535,7 @@
       const refresh = () => sourceFile && handleEncodeFile(sourceFile);
       document.querySelectorAll('input[name="encfmt"]').forEach(r => r.addEventListener('change', refresh));
       $('rawInput').addEventListener('change', refresh);
+      $('encodePreserve').addEventListener('input', refresh);
 
       decodeInput.addEventListener('input', () => {
         reading++;
@@ -536,6 +547,7 @@
       for (const control of [$('decodeMode'), $('strictDecode')]) {
         control.addEventListener('change', () => { if (!decodeBtn.disabled) doDecode(); });
       }
+      $('decodePreserve').addEventListener('input', () => { if (!decodeBtn.disabled) doDecode(); });
       decodeBtn.addEventListener('click', doDecode);
 
       encCopyBtn.addEventListener('click', async () => {

@@ -58,10 +58,10 @@ function PrintableBinary.get_mappings()
 end
 
 -- Helper to define an encoding and its reverse mapping
-local function def_char(byte_val, utf8_str)
-  encode_map[byte_val] = utf8_str
-  decode_map[utf8_str] = byte_val
-  local node = decode_trie
+local function def_char(enc, dec, trie, byte_val, utf8_str)
+  enc[byte_val] = utf8_str
+  dec[utf8_str] = byte_val
+  local node = trie
   for i = 1, #utf8_str do
     local byte = utf8_str:byte(i)
     if not node[byte] then node[byte] = {} end
@@ -117,11 +117,40 @@ local function build_maps()
     if not ch then
       error(string.format("Character map missing entry at index %d", i))
     end
-    def_char(i, ch)
+    def_char(encode_map, decode_map, decode_trie, i, ch)
   end
 end
 
 build_maps()
+
+-- @big_o {"function":"PrintableBinary.validate_preserve","id":"lua_preserve_validate","n":"profile bytes","work":"bytes inspected","model":"O(n)"}
+function PrintableBinary.validate_preserve(chars, options)
+  if chars == nil or chars == "" then return "" end
+  if type(chars) ~= "string" or chars:find("[^ -~]") then
+    error("--preserve requires printable ASCII (0x20 through 0x7e)", 0)
+  end
+  options = options or {}
+  if options.decode_auto or options.container or options.hexlike
+    or options.textual and not options.untagged or options.untagged and not options.textual then
+    error("--preserve requires bytewise or untagged textual input; incompatible with tags, auto, container and hexlike", 0)
+  end
+  if options.strip_whitespace and chars:find(" ", 1, true) then
+    error("--preserve with a space is incompatible with --strip-whitespace", 0)
+  end
+  return chars
+end
+
+-- Build independent forward and reverse tables, including the bytewise trie.
+-- A nested decode in a diagnostic callback must still see its own profile.
+-- @big_o {"function":"printable_binary.active_maps","id":"lua_preserve_map","n":"profile bytes","work":"byte lookups and fixed map rebuild","model":"O(n)"}
+local function active_maps(options)
+  local chars = PrintableBinary.validate_preserve(options.preserve, options)
+  if chars == "" then return encode_map, decode_map, decode_trie end
+  local enc, dec, trie = {}, {}, {}
+  for i = 1, #chars do enc[chars:byte(i)] = chars:sub(i, i) end
+  for byte = 0, 255 do def_char(enc, dec, trie, byte, enc[byte] or encode_map[byte]) end
+  return enc, dec, trie
+end
 
 -- Build set of "high-confidence" glyphs for double-encode detection
 -- These are glyphs unlikely to appear in normal text, signaling already-encoded data
@@ -234,6 +263,7 @@ end
 
 -- Encode binary data to hexlike format
 function PrintableBinary.hexlike_encode(binary_data, options)
+  PrintableBinary.validate_preserve(options and options.preserve, {hexlike=true})
   if type(binary_data) ~= "string" then
     error("Input must be a string")
   end
@@ -287,6 +317,7 @@ end
 
 -- Decode hexlike format back to binary
 function PrintableBinary.hexlike_decode(printable_string, options)
+  PrintableBinary.validate_preserve(options and options.preserve, {hexlike=true})
   if type(printable_string) ~= "string" then
     error("Input must be a string")
   end
@@ -357,18 +388,12 @@ function PrintableBinary.encode(binary_data, options)
   end
 
   options = options or {}
-  if options.textual then return textual.encode(binary_data, options, encode_map, decode_map) end
+  local enc, dec = active_maps(options)
+  if options.textual then return textual.encode(binary_data, options, enc, dec) end
   local spaces_mode = options.spaces == true
   local tabs_mode = options.tabs == true
   local crlf_mode = options.crlf == true
-  local preserve_chars = options.preserve or ""
   local sbuf = buffer.new(#binary_data * 2)
-
-  -- Build a lookup table for preserved characters
-  local preserve_set = {}
-  for i = 1, #preserve_chars do
-    preserve_set[string.byte(preserve_chars, i)] = true
-  end
 
   for i = 1, #binary_data do
     local byte = string.byte(binary_data, i)
@@ -380,10 +405,8 @@ function PrintableBinary.encode(binary_data, options)
       sbuf:put("\t")
     elseif crlf_mode and (byte == 10 or byte == 13) then
       sbuf:put(string.char(byte))
-    elseif preserve_set[byte] then
-      sbuf:put(string.char(byte))
     else
-      sbuf:put(encode_map[byte])
+      sbuf:put(enc[byte])
     end
   end
 
@@ -420,6 +443,7 @@ function PrintableBinary.decode_report(printable_string, options, emit)
   end
 
   options = options or {}
+  local enc, dec, trie = active_maps(options)
   local spaces_mode = options.spaces == true
   local strip_whitespace = options.strip_whitespace == true and not options.skip_clean
   local warn_on_indent = options.warn_on_indent == true
@@ -451,7 +475,7 @@ function PrintableBinary.decode_report(printable_string, options, emit)
     invalid_start = nil
   end
   while is_textual and i <= s_len do
-    local bytes, consumed, valid = textual.recover(printable_string, i, s_len, encode_map, decode_map)
+    local bytes, consumed, valid = textual.recover(printable_string, i, s_len, enc, dec)
     if valid then close_event()
     elseif not invalid_start then invalid_start, invalid_output = i, dn end
     for index = 1, #bytes do dptr[dn] = bytes:byte(index); dn = dn + 1 end
@@ -464,7 +488,7 @@ function PrintableBinary.decode_report(printable_string, options, emit)
     local value, length
     if spaces_mode and byte == 32 then value, length = 32, 1
     elseif not ignored then
-      local node = decode_trie
+      local node = trie
       local next_pos = i
       while next_pos <= s_len do
         node = node[printable_string:byte(next_pos)]

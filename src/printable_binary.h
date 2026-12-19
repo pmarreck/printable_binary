@@ -155,7 +155,7 @@ uint32_t pb_crc32(const char *input, size_t input_len);
  *            or is_valid/detected == 0) instead of dereferencing NULL.
  * @param input_len         Length of input in bytes
  * @param flags             Bitfield of pb_encode_flags_t values
- * @param preserve_chars    Additional characters to preserve (or NULL)
+ * @param preserve_chars    Printable ASCII (0x20..0x7e); NULL only if length zero
  * @param preserve_chars_len Length of preserve_chars
  * @return                  Result with encoded data or error
  */
@@ -241,6 +241,21 @@ pb_ffi_result_t pb_decode_v1(const char *input, size_t len, unsigned flags);
  * Framing errors are fatal in both decoders. Codes 1 and 2 as above. */
 pb_decode_report_t pb_decode_v1_report(const char *input, size_t len,
     unsigned flags, size_t input_base, pb_decode_event_fn callback, void *context);
+
+/** Symmetric, untagged profiles. Supply the same printable ASCII list to both
+ * directions (duplicates allowed; NULL only with zero count). Each listed
+ * byte replaces its default glyph with itself. Use ordinary bytewise encode
+ * or decode flags, or PB_PROFILE_TEXTUAL alone for an untagged textual payload.
+ * Stripping whitespace is incompatible with selecting space. Invalid arguments
+ * return code 1. pb_decode_profile is strict (PB_V1_INVALID); the reporting
+ * variant recovers as in pb_decode_report. Release successful results with pb_free. */
+enum { PB_PROFILE_TEXTUAL = 32 };
+pb_ffi_result_t pb_encode_profile(const char *input, size_t len, unsigned flags,
+    const char *preserve, size_t count);
+pb_ffi_result_t pb_decode_profile(const char *input, size_t len, unsigned flags,
+    const char *preserve, size_t count);
+pb_decode_report_t pb_decode_profile_report(const char *input, size_t len, unsigned flags,
+    const char *preserve, size_t count, size_t input_base, pb_decode_event_fn callback, void *context);
 
 /**
  * Format encoded output into groups for readability.

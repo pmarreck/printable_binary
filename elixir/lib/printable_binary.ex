@@ -31,20 +31,41 @@ defmodule PrintableBinary do
   @glyphs @glyph_to_byte |> Enum.sort_by(&elem(&1, 1)) |> Enum.map(&elem(&1, 0)) |> List.to_tuple()
   @maps {@glyphs, Map.delete(@glyph_to_byte, elem(@glyphs, 32))}
 
+  defp profile(%{preserve: ""}), do: @maps
+  defp profile(%{preserve: bytes, mode: mode, untagged: untagged} = config)
+      when is_binary(bytes) and (mode == :bytewise or (mode == :textual and untagged)) do
+    if Map.get(config, :strip_whitespace, false) and :binary.match(bytes, " ") != :nomatch do
+      raise ArgumentError, "preserving space is incompatible with strip_whitespace"
+    end
+    inverse = if mode == :textual, do: elem(@maps, 1), else: @glyph_to_byte
+    for <<byte <- bytes>>, reduce: {@glyphs, inverse} do
+      {glyphs, reverse} ->
+        unless byte in 32..126, do: raise(ArgumentError, "preserve requires printable ASCII")
+        active = reverse |> Map.delete(elem(glyphs, byte)) |> Map.put(<<byte>>, byte)
+        {put_elem(glyphs, byte, <<byte>>), active}
+    end
+  end
+  defp profile(_), do: raise(ArgumentError, "preserve requires bytewise or untagged textual mode")
+
   @doc """
   Encode arbitrary source bytes. Bytewise (default) is untagged; use
   `mode: :textual` for tagged Unicode-preserving v1 or add
   `untagged: true` for its payload. Tag-shaped input is always literal.
+  `preserve: "!:"` replaces selected printable ASCII glyphs with those
+  literal bytes. Use the same option to decode. Profiles require bytewise
+  mode or an untagged textual payload.
   """
   @spec encode(binary(), keyword()) :: binary()
   def encode(input, options \\ []) when is_binary(input) do
-    case Map.new(Keyword.validate!(options, mode: :bytewise, spaces: false, untagged: false)) do
+    config = Map.new(Keyword.validate!(options, mode: :bytewise, spaces: false, untagged: false, preserve: ""))
+    case config do
       %{mode: :bytewise, spaces: spaces, untagged: false} when is_boolean(spaces) ->
-        glyphs = if spaces, do: put_elem(@glyphs, 32, " "), else: @glyphs
+        {active, _} = profile(config)
+        glyphs = if spaces, do: put_elem(active, 32, " "), else: active
         for <<byte <- input>>, into: "", do: elem(glyphs, byte)
       %{mode: :textual, untagged: untagged, spaces: spaces}
           when is_boolean(untagged) and is_boolean(spaces) ->
-        Textual.encode(input, untagged, @maps)
+        Textual.encode(input, untagged, profile(config))
       _ -> raise ArgumentError, "invalid printable-binary encoder options"
     end
   end
@@ -74,6 +95,7 @@ defmodule PrintableBinary do
   @type summary :: %{invalid_events: non_neg_integer(), invalid_bytes: non_neg_integer()}
   @type decode_option ::
           {:spaces, boolean()}
+          | {:preserve, binary()}
           | {:mode, :bytewise | :textual | :auto}
           | {:untagged, boolean()}
           | {:strip_whitespace, boolean()}
@@ -94,6 +116,8 @@ defmodule PrintableBinary do
   (add a byte offset to original-wire event positions), and `on_error: callback`.
   Literal-space acceptance takes precedence over stripping. Ignoring whitespace
   does not join glyph fragments on either side of it.
+  A nonempty `preserve` binary selects the same printable ASCII profile
+  as `encode/2`. An explicitly preserved space cannot be stripped.
 
   The callback receives each event immediately when its span ends and must
   return `:ok` or `{:error, reason}`. Exceptions and throws propagate. Event
@@ -106,7 +130,7 @@ defmodule PrintableBinary do
           {:ok, binary(), summary()} | {:error, term()}
   def decode_report(input, options \\ []) when is_binary(input) do
     options = Keyword.validate!(options,
-      mode: :bytewise, untagged: false,
+      mode: :bytewise, untagged: false, preserve: "",
       spaces: false, strip_whitespace: false, input_base: 0, on_error: fn _ -> :ok end)
     config = Map.new(options)
 
@@ -119,6 +143,7 @@ defmodule PrintableBinary do
       raise ArgumentError, "invalid printable-binary decoder options"
     end
 
+    config = Map.put(config, :maps, profile(config))
     with {:ok, body, mode, offset} <- Textual.frame(input, config.mode, config.untagged) do
       active = %{config | mode: mode, input_base: config.input_base + offset}
       walk(body, body, 0, 0, [], nil, %{invalid_events: 0, invalid_bytes: 0}, active)
@@ -134,7 +159,7 @@ defmodule PrintableBinary do
   """
   @spec decode_strict!(binary(), keyword()) :: binary()
   def decode_strict!(input, options \\ []) when is_binary(input) do
-    options = Keyword.validate!(options, [:mode, :untagged, :spaces, :strip_whitespace, :input_base])
+    options = Keyword.validate!(options, [:mode, :untagged, :preserve, :spaces, :strip_whitespace, :input_base])
     on_error = fn event ->
       raise ArgumentError,
         "invalid printable-binary wire bytes at offset #{event.input_offset}: #{inspect(event.bytes)}"
@@ -195,8 +220,8 @@ defmodule PrintableBinary do
     end
   end
 
-  defp token(input, %{mode: :textual}) do
-    case Textual.unit(input, @maps) do
+  defp token(input, %{mode: :textual, maps: maps}) do
+    case Textual.unit(input, maps) do
       {true, value, consumed, rest} -> {value, consumed, rest}
       invalid -> invalid
     end
@@ -204,6 +229,14 @@ defmodule PrintableBinary do
   defp token(<<32, rest::binary>>, %{spaces: true}), do: {32, 1, rest}
   defp token(<<byte, rest::binary>>, %{strip_whitespace: true}) when byte in [32, 9, 13, 10],
     do: {:ignored, 1, rest}
+
+  defp token(<<cp::utf8, rest::binary>>, %{preserve: chars, maps: {_, inverse}}) when chars != "" do
+    glyph = <<cp::utf8>>
+    case Map.fetch(inverse, glyph) do
+      {:ok, byte} -> {byte, byte_size(glyph), rest}
+      :error -> :invalid
+    end
+  end
 
   # Exact binary-prefix clauses never parse UTF-8 or skip a guessed scalar size.
   for {glyph, byte} <- @glyph_to_byte do

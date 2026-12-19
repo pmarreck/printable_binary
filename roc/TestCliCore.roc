@@ -2,6 +2,20 @@ import CliCore
 import Map
 
 expect {
+	match CliCore.parse(["-P", "!\n"]) {
+		ParseError(_) => True
+		_ => False
+	}
+}
+
+expect {
+	match CliCore.parse(["-P", " ", "-S", "-d"]) {
+		ParseError(_) => True
+		_ => False
+	}
+}
+
+expect {
 	match CliCore.parse(["--strict", "--ndjson-stderr", "-d"]) {
 		Run(options) => options.strict and options.ndjson_stderr and options.decode
 		_ => False

@@ -15,26 +15,54 @@ static const pb_ffi_result_t invalid_result = {.error_code = 1};
 
 pb_ffi_result_t pb_encode(const char *input, size_t len, unsigned flags, const char *preserve, size_t count) {
     buffer_t output;
+    profile_t profile;
+    if (!init_profile(&profile, preserve, count)) return invalid_result;
     if (!encode_table || !allocate_result(&output, input, len, MAX_UTF8_BYTES)) return invalid_result;
     options_t opts = {
         .spaces_mode = flags & PB_ENCODE_PRESERVE_SPACES,
         .tabs_mode = flags & PB_ENCODE_PRESERVE_TABS,
         .crlf_mode = flags & PB_ENCODE_PRESERVE_CRLF,
     };
-    encode_data_into(&output, (const uint8_t *)input, len, &opts, preserve, preserve ? count : 0);
+    encode_data_into(&output, (const uint8_t *)input, len, &opts, &profile);
     return (pb_ffi_result_t){output.data, output.size, 0};
 }
 
-pb_decode_report_t pb_decode_report(const char *input, size_t len, unsigned flags, size_t base,
-                                    pb_decode_event_fn callback, void *context) {
-    if (!encode_table) return (pb_decode_report_t){.output = invalid_result};
-    decoded_report_t report = decode_report_data((const uint8_t *)input, len,
-        flags & PB_DECODE_SPACES_MODE, flags & PB_DECODE_STRIP_WS, base, callback, context);
+pb_ffi_result_t pb_encode_profile(const char *input, size_t len, unsigned flags, const char *preserve, size_t count) {
+    if (flags <= 7) return pb_encode(input, len, flags, preserve, count);
+    profile_t profile;
+    if (flags != PB_PROFILE_TEXTUAL || !init_profile(&profile, preserve, count)) return invalid_result;
+    return encode_text_profile(input, len, PB_V1_UNTAGGED, &profile);
+}
+
+pb_decode_report_t pb_decode_profile_report(const char *input, size_t len, unsigned flags,
+        const char *preserve, size_t count, size_t base, pb_decode_event_fn callback, void *context) {
+    profile_t profile;
+    if (!encode_table || (!input && len) || len > SIZE_MAX - base ||
+        (flags > 3 && flags != PB_PROFILE_TEXTUAL) || !init_profile(&profile, preserve, count) ||
+        ((flags & PB_DECODE_STRIP_WS) && profile.selected[' ']))
+        return (pb_decode_report_t){.output = invalid_result};
+    const uint8_t *bytes = (const uint8_t *)input;
+    decoded_report_t report = flags == PB_PROFILE_TEXTUAL
+        ? decode_text(bytes, len, base, callback, context, &profile)
+        : decode_report_profile(bytes, len, flags & PB_DECODE_SPACES_MODE, flags & PB_DECODE_STRIP_WS,
+                                base, callback, context, count ? &profile : NULL);
     if (report.error_code) return (pb_decode_report_t){.output = {.error_code = report.error_code}};
     return (pb_decode_report_t){
         .output = {report.bytes.data, report.bytes.size, 0},
         .invalid_events = report.invalid_events, .invalid_bytes = report.invalid_bytes,
     };
+}
+
+pb_ffi_result_t pb_decode_profile(const char *input, size_t len, unsigned flags, const char *preserve, size_t count) {
+    pb_decode_report_t report = pb_decode_profile_report(input, len, flags, preserve, count, 0, NULL, NULL);
+    if (!report.invalid_events) return report.output;
+    pb_free(report.output.data, report.output.len);
+    return (pb_ffi_result_t){.error_code = PB_V1_INVALID};
+}
+
+pb_decode_report_t pb_decode_report(const char *input, size_t len, unsigned flags, size_t base,
+                                    pb_decode_event_fn callback, void *context) {
+    return pb_decode_profile_report(input, len, flags & 3, NULL, 0, base, callback, context);
 }
 
 pb_ffi_result_t pb_decode(const char *input, size_t len, unsigned flags) {

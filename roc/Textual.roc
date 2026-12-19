@@ -46,36 +46,33 @@ Textual := {}.{
 	}
 
 	encode : List(U8), Bool -> List(U8)
-	encode = |input, tagged| {
-		var $out = List.with_capacity(List.len(input) * 3 + 9)
-		if tagged {
-			$out = List.concat($out, "\u(f000)ρΤ1_".to_utf8())
-		}
-		var $index = 0.U64
-		while $index < List.len(input) {
-			remaining = List.drop_first(input, $index)
-			width = scalar_width(remaining)
-			$out = List.concat($out, spelling(List.take_first(remaining, width)))
-			$index = $index + width
-		}
-		$out
-	}
+	encode = |input, tagged| encode_value(input, tagged, Map.glyphs)
+
+	## An override from Codec.profile is for bare payloads only.
+	encode_payload : List(U8), List(List(U8)) -> List(U8)
+	encode_payload = |input, mapping| encode_value(input, False, mapping)
 
 	decode_strict : List(U8) -> Try(List(U8), [InvalidPayload])
-	decode_strict = |payload| {
-		result = Textual.decode_report(payload)
+	decode_strict = |payload| Textual.decode_strict_with(payload, Map.glyphs)
+
+	decode_strict_with : List(U8), List(List(U8)) -> Try(List(U8), [InvalidPayload])
+	decode_strict_with = |payload, mapping| {
+		result = Textual.decode_report_with(payload, mapping)
 		if result.report.invalid_events == 0 Ok(result.bytes) else Err(InvalidPayload)
 	}
 
 	decode_report : List(U8) -> Codec.Decoded
-	decode_report = |payload| {
+	decode_report = |payload| Textual.decode_report_with(payload, Map.glyphs)
+
+	decode_report_with : List(U8), List(List(U8)) -> Codec.Decoded
+	decode_report_with = |payload, mapping| {
 		var $out = List.with_capacity(List.len(payload))
 		var $index = 0.U64
 		var $events = 0.U64
 		var $invalid = 0.U64
 		var $pending = False
 		while $index < List.len(payload) {
-			unit = source_unit(List.drop_first(payload, $index))
+			unit = source_unit(List.drop_first(payload, $index), mapping)
 			if unit.invalid {
 				if Bool.not($pending) {
 					$events = $events + 1
@@ -91,13 +88,16 @@ Textual := {}.{
 
 	## Scan only when diagnostics are needed; never retain an event list.
 	next_event : List(U8), U64, Codec.Cursor -> Codec.NextEvent
-	next_event = |payload, base, cursor| {
+	next_event = |payload, base, cursor| Textual.next_event_with(payload, base, cursor, Map.glyphs)
+
+	next_event_with : List(U8), U64, Codec.Cursor, List(List(U8)) -> Codec.NextEvent
+	next_event_with = |payload, base, cursor, mapping| {
 		var $index = cursor.input_offset
 		var $output = cursor.output_offset
 		var $start = cursor
 		var $found = False
 		while $index < List.len(payload) {
-			unit = source_unit(List.drop_first(payload, $index))
+			unit = source_unit(List.drop_first(payload, $index), mapping)
 			if $found and Bool.not(unit.invalid) {
 				break
 			}
@@ -125,6 +125,22 @@ textual_prefix = "\u(f000)ρΤ".to_utf8()
 bytewise_prefix = "\u(f000)ρΒ".to_utf8()
 textual_end = "\u(f000)/ρΤ".to_utf8()
 bytewise_end = "\u(f000)/ρΒ".to_utf8()
+
+encode_value : List(U8), Bool, List(List(U8)) -> List(U8)
+encode_value = |input, tagged, mapping| {
+	var $out = List.with_capacity(List.len(input) * 3 + 9)
+	if tagged {
+		$out = List.concat($out, "\u(f000)ρΤ1_".to_utf8())
+	}
+	var $index = 0.U64
+	while $index < List.len(input) {
+		remaining = List.drop_first(input, $index)
+		width = scalar_width(remaining)
+		$out = List.concat($out, spelling(List.take_first(remaining, width), mapping))
+		$index = $index + width
+	}
+	$out
+}
 
 # A malformed or incomplete source scalar consumes one byte.
 lead_width : U8 -> U64
@@ -175,49 +191,49 @@ sensitive = |bytes| {
 
 # Only non-ASCII glyphs can collide. The bytewise space glyph is
 # ordinary text here, because textual byte 32 spells a literal space.
-mapped : List(U8) -> I64
-mapped = |glyph| {
+mapped : List(U8), List(List(U8)) -> I64
+mapped = |glyph, mapping| {
 	if List.len(glyph) == 1 {
 		return -1
 	}
-	for index in (0.U64).until(List.len(Map.glyphs)) {
-		if index != 32 and (List.get(Map.glyphs, index) ?? []) == glyph {
+	for index in (0.U64).until(List.len(mapping)) {
+		if index != 32 and (List.get(mapping, index) ?? []) == glyph {
 			return U64.to_i64_wrap(index)
 		}
 	}
 	-1
 }
 
-spelling : List(U8) -> List(U8)
-spelling = |bytes| {
+spelling : List(U8), List(List(U8)) -> List(U8)
+spelling = |bytes, mapping| {
 	if List.len(bytes) == 1 or sensitive(bytes) {
-		Codec.encode_spaces(bytes, Map.glyphs, True)
-	} else if bytes == marker or mapped(bytes) >= 0 {
+		Codec.encode_spaces(bytes, mapping, True)
+	} else if bytes == marker or mapped(bytes, mapping) >= 0 {
 		List.concat(marker, bytes)
 	} else {
 		bytes
 	}
 }
 
-token : List(U8) -> Token
-token = |input| {
+token : List(U8), List(List(U8)) -> Token
+token = |input, mapping| {
 	width = scalar_width(input)
 	glyph = List.take_first(input, width)
 	if glyph == marker and List.len(input) > width {
 		tail = List.drop_first(input, width)
 		quoted = List.take_first(tail, scalar_width(tail))
-		if quoted == marker or mapped(quoted) >= 0 {
+		if quoted == marker or mapped(quoted, mapping) >= 0 {
 			return { bytes: quoted, used: width + List.len(quoted) }
 		}
 	}
-	value = mapped(glyph)
+	value = mapped(glyph, mapping)
 	{ used: width, bytes: if value < 0 glyph else [I64.to_u8_wrap(value)] }
 }
 
 # Greedy lookahead over decoded tokens avoids accepting a bytewise spelling
 # of a preserved scalar. Never consume past an incomplete or malformed unit.
-combine : List(U8), Token -> Token
-combine = |input, first| {
+combine : List(U8), Token, List(List(U8)) -> Token
+combine = |input, first, mapping| {
 	if List.len(first.bytes) != 1 {
 		return first
 	}
@@ -231,7 +247,7 @@ combine = |input, first| {
 		if $used == List.len(input) {
 			return first
 		}
-		next = token(List.drop_first(input, $used))
+		next = token(List.drop_first(input, $used), mapping)
 		byte = List.get(next.bytes, 0) ?? 0
 		if List.len(next.bytes) != 1 or byte < 128 or byte > 191 {
 			return first
@@ -242,9 +258,9 @@ combine = |input, first| {
 	if scalar_width($bytes) == wanted { { used: $used, bytes: $bytes } } else first
 }
 
-source_unit : List(U8) -> Unit
-source_unit = |input| {
-	current = combine(input, token(input))
-	invalid = spelling(current.bytes) != List.take_first(input, current.used)
+source_unit : List(U8), List(List(U8)) -> Unit
+source_unit = |input, mapping| {
+	current = combine(input, token(input, mapping), mapping)
+	invalid = spelling(current.bytes, mapping) != List.take_first(input, current.used)
 	{ used: current.used, bytes: current.bytes, invalid }
 }

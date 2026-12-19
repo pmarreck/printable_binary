@@ -145,7 +145,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(identity_tests).step);
 
     // The imported library's tests already run in test-core.
-    const cli_textual_tests = b.addTest(.{ .name = "test-cli-textual", .filters = &.{"CLI textual:"}, .root_module = b.createModule(.{
+    const cli_textual_tests = b.addTest(.{ .name = "test-cli-textual", .root_module = b.createModule(.{
         .root_source_file = b.path("src/zig/cli_textual.zig"),
         .target = target,
         .optimize = optimize,

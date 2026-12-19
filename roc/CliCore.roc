@@ -1,5 +1,6 @@
 import Codec
 import Hexlike
+import Map
 
 CliCore := {}.{
 	default_options : Options
@@ -17,6 +18,7 @@ CliCore := {}.{
 		strict: False,
 		ndjson_stderr: False,
 		preserve: [],
+		mapping: Map.glyphs,
 		container: False,
 		hexlike: False,
 		format_group: 0,
@@ -140,6 +142,7 @@ Options : {
 	strict : Bool,
 	ndjson_stderr : Bool,
 	preserve : List(U8),
+	mapping : List(List(U8)),
 	container : Bool,
 	hexlike : Bool,
 	format_group : U64,
@@ -172,7 +175,13 @@ add_warning = |warnings, message| {
 parse_args : List(Str), U64, Options -> ParseResult
 parse_args = |args, index, options| {
 	match List.get(args, index) {
-		Err(_) => Run(options)
+		Err(_) => if List.len(options.preserve) > 0 and (options.auto_decode or options.hexlike or options.container or (options.textual and Bool.not(options.untagged))) {
+			ParseError("--preserve is incompatible with tagged, automatic, container or hexlike modes")
+		} else if options.strip_whitespace and List.contains(options.preserve, 32) {
+			ParseError("preserving space is incompatible with --strip-whitespace")
+		} else {
+			Run(options)
+		}
 		Ok(argument) =>
 			if argument == "--help" or argument == "-h" {
 				Help
@@ -221,7 +230,7 @@ parse_args = |args, index, options| {
 			} else if argument == "-stn" {
 				parse_args(args, index + 1, { ..options, spaces: True, tabs: True, crlf: True })
 			} else if Str.starts_with(argument, "--preserve=") {
-				parse_args(args, index + 1, { ..options, preserve: Str.to_utf8(Str.drop_prefix(argument, "--preserve=")) })
+				parse_preserve(args, index + 1, options, Str.drop_prefix(argument, "--preserve="))
 			} else if argument == "-f" or argument == "--format" {
 				parse_format_option(args, index, options, argument == "-f")
 			} else if Str.starts_with(argument, "--format=") {
@@ -232,7 +241,7 @@ parse_args = |args, index, options| {
 				apply_format(args, index + 1, options, Str.drop_prefix(argument, "-f"))
 			} else if argument == "--preserve" or argument == "-P" {
 				match List.get(args, index + 1) {
-					Ok(value) => parse_args(args, index + 2, { ..options, preserve: Str.to_utf8(value) })
+					Ok(value) => parse_preserve(args, index + 2, options, value)
 					Err(_) => ParseError("Missing value for --preserve")
 				}
 			} else if argument == "--range" {
@@ -246,6 +255,16 @@ parse_args = |args, index, options| {
 			} else {
 				parse_positional(argument, args, index, options)
 			}
+	}
+}
+
+parse_preserve : List(Str), U64, Options, Str -> ParseResult
+parse_preserve = |args, next_index, options, value| {
+	preserve = Str.to_utf8(value)
+	# Validate each argument. Check final mode and whitespace policy after all flags.
+	match Codec.profile(Map.glyphs, preserve, False) {
+		Ok(mapping) => parse_args(args, next_index, { ..options, preserve, mapping })
+		Err(message) => ParseError(message)
 	}
 }
 

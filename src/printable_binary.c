@@ -214,7 +214,7 @@ int main(int argc, char *argv[]) {
 #endif /* !__EMSCRIPTEN__ */
     // Parse command line options first (needed for help/usage)
     options_t opts = parse_options(argc, argv);
-    if (!valid_codec_options(&opts, opts.preserve_chars[0] != '\0')) return 1;
+    if (!valid_codec_options(&opts)) return 1;
     if ((pb_cli_diag.ndjson && ((opts.passthrough_mode && !opts.decode_mode) || opts.container_mode || opts.hexlike_mode)) ||
         (opts.strict && (!opts.decode_mode || opts.container_mode || opts.hexlike_mode))) {
         fprintf(stderr, "Error: diagnostic/strict options require ordinary PB mode without passthrough\n");
@@ -360,7 +360,7 @@ int main(int argc, char *argv[]) {
             options_t enc_opts = opts;
             enc_opts.tabs_mode = false;
             enc_opts.crlf_mode = false;
-            enc_opts.preserve_chars[0] = '\0';
+            enc_opts.preserve_chars = "";
             buffer_t enc = encode_data((uint8_t *)input.data, input.size, &enc_opts);
             size_t clen;
             char *clean = cj_canonical(enc.data, enc.size, &clen, opts.spaces_mode ? 1 : 0);
@@ -427,14 +427,16 @@ int main(int argc, char *argv[]) {
                     }
                 }
             }
-            decoded_report_t report = decode_report_data((uint8_t*)input.data, input.size,
-                opts.spaces_mode, opts.strip_whitespace, input_base, pb_cli_event, stderr);
-            if (report.error_code) {
+            unsigned flags = (opts.spaces_mode ? PB_DECODE_SPACES_MODE : 0) |
+                             (opts.strip_whitespace ? PB_DECODE_STRIP_WS : 0);
+            pb_decode_report_t report = pb_decode_profile_report(input.data, input.size, flags,
+                opts.preserve_chars, strlen(opts.preserve_chars), input_base, pb_cli_event, stderr);
+            if (report.output.error_code) {
                 fprintf(stderr, "Error: decode report failed\n");
                 free(input.data);
                 return 1;
             }
-            buffer_t decoded = report.bytes;
+            buffer_t decoded = {.data = report.output.data, .size = report.output.len};
             invalid_events = report.invalid_events; invalid_bytes = report.invalid_bytes;
             if (stats_enabled) {
                 fprintf(stderr, "Decoded result size: %zu bytes\n", decoded.size);

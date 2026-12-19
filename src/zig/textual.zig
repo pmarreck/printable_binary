@@ -1,6 +1,20 @@
 //! Canonical arbitrary-byte textual v1 codec.
 const std = @import("std");
 
+pub const Profile = struct {
+	bits: [256]bool = @splat(false),
+
+	// @big_o {"function":"Profile.init","id":"ascii_list","n":"list bytes","work":"byte checks","model":"O(n)"}
+	pub fn init(chars: []const u8) !Profile {
+		var profile: Profile = .{};
+		for (chars) |c| {
+			if (c < 32 or c > 126) return error.InvalidPreserve;
+			profile.bits[c] = true;
+		}
+		return profile;
+	}
+};
+
 pub fn Codec(comptime map: [256][]const u8) type {
 	return struct {
 		pub const marker = "\u{f000}";
@@ -95,6 +109,13 @@ pub fn Codec(comptime map: [256][]const u8) type {
 		/// Caller owns the result. Incomplete/invalid source bytes use PB glyphs.
 		pub const EncodedUnit = struct { bytes: [4 * max_expansion]u8, length: usize, consumed: usize };
 		pub fn encodeUnit(input: []const u8) EncodedUnit {
+			return encodeUnitWith(input, &.{});
+		}
+		fn reserved(bytes: []const u8, profile: *const Profile) ?u8 {
+			const byte = reverse.get(bytes) orelse return null;
+			return if (profile.bits[byte]) null else byte;
+		}
+		pub fn encodeUnitWith(input: []const u8, profile: *const Profile) EncodedUnit {
 			var result: EncodedUnit = .{ .bytes = undefined, .length = 0, .consumed = 1 };
 			const unit = scalar(input) orelse {
 				append(&result.bytes, &result.length, glyph(input[0]));
@@ -102,26 +123,31 @@ pub fn Codec(comptime map: [256][]const u8) type {
 			};
 			result.consumed = unit.len;
 			const bytes = input[0..unit.len];
-			if (unit.cp < 128) append(&result.bytes, &result.length, glyph(@intCast(unit.cp)))
+			if (unit.cp < 128) append(&result.bytes, &result.length, if (profile.bits[input[0]]) bytes else glyph(input[0]))
 			else if (unit.cp == 0xf000) {
 				append(&result.bytes, &result.length, marker);
 				append(&result.bytes, &result.length, bytes);
 			} else if (sensitive(unit.cp)) {
 				for (bytes) |byte| append(&result.bytes, &result.length, glyph(byte));
 			} else {
-				if (reverse.has(bytes)) append(&result.bytes, &result.length, marker);
+				if (reserved(bytes, profile) != null) append(&result.bytes, &result.length, marker);
 				append(&result.bytes, &result.length, bytes);
 			}
 			return result;
 		}
 
 		pub fn encodePayload(allocator: std.mem.Allocator, input: []const u8) ![]u8 {
+			return encodePayloadPreserve(allocator, input, "");
+		}
+		// @big_o {"function":"encodePayloadPreserve","id":"textual_profile","n":"input and profile bytes","work":"byte visits","model":"O(n)"}
+		pub fn encodePayloadPreserve(allocator: std.mem.Allocator, input: []const u8, chars: []const u8) ![]u8 {
+			const profile = try Profile.init(chars);
 			const output = try allocator.alloc(u8, try std.math.mul(usize, input.len, max_expansion));
 			errdefer allocator.free(output);
 			var source: usize = 0;
 			var target: usize = 0;
 			while (source < input.len) {
-				const unit = encodeUnit(input[source..]);
+				const unit = encodeUnitWith(input[source..], &profile);
 				append(output, &target, unit.bytes[0..unit.length]);
 				source += unit.consumed;
 			}
@@ -130,6 +156,11 @@ pub fn Codec(comptime map: [256][]const u8) type {
 
 		/// Reject invalid quoting, invalid UTF-8 and noncanonical alternate spellings.
 		pub fn decodePayload(allocator: std.mem.Allocator, input: []const u8) ![]u8 {
+			return decodePayloadPreserve(allocator, input, "");
+		}
+		// @big_o {"function":"decodePayloadPreserve","id":"strict_profile","n":"input and profile bytes","work":"byte visits","model":"O(n)"}
+		pub fn decodePayloadPreserve(allocator: std.mem.Allocator, input: []const u8, chars: []const u8) ![]u8 {
+			const profile = try Profile.init(chars);
 			const view = try std.unicode.Utf8View.init(input);
 			var iterator = view.iterator();
 			const output = try allocator.alloc(u8, input.len);
@@ -138,14 +169,14 @@ pub fn Codec(comptime map: [256][]const u8) type {
 			while (iterator.nextCodepointSlice()) |bytes| {
 				if (std.mem.eql(u8, bytes, marker)) {
 					const quoted = iterator.nextCodepointSlice() orelse return error.InvalidEscape;
-					if (!std.mem.eql(u8, quoted, marker) and !(quoted.len > 1 and reverse.has(quoted))) return error.InvalidEscape;
+					if (!std.mem.eql(u8, quoted, marker) and !(quoted.len > 1 and reserved(quoted, &profile) != null)) return error.InvalidEscape;
 					append(output, &target, quoted);
-				} else if (reverse.get(bytes)) |byte| {
+				} else if (reserved(bytes, &profile)) |byte| {
 					output[target] = byte;
 					target += 1;
 				} else append(output, &target, bytes);
 			}
-			const canonical = try encodePayload(allocator, output[0..target]);
+			const canonical = try encodePayloadPreserve(allocator, output[0..target], chars);
 			defer allocator.free(canonical);
 			if (!std.mem.eql(u8, canonical, input)) return error.NonCanonical;
 			return allocator.realloc(output, target);

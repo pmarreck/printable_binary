@@ -30,13 +30,55 @@ static int report(void *context, const pb_decode_event_t *event) {
     return sink->stop;
 }
 
+static void profiles(void) {
+    const char text[] = "中文!ǃ \0";
+    const char wire[] = "中文!ǃ ·";
+    const unsigned t = PB_PROFILE_TEXTUAL;
+    expected(pb_encode_profile(text, LEN(text), t, "!!", 2), wire, LEN(wire));
+    expected(pb_decode_profile(wire, LEN(wire), t, "!", 1), text, LEN(text));
+    rejected(pb_decode_profile("\uF000ǃ", LEN("\uF000ǃ"), t, "!", 1), PB_V1_INVALID);
+    expected(pb_decode_profile("!·", LEN("!·"), 0, "!", 1), "!\0", 2);
+    rejected(pb_decode_profile("ǃ", LEN("ǃ"), 0, "!", 1), PB_V1_INVALID);
+    expected(pb_decode_profile("ǃ", LEN("ǃ"), 0, NULL, 0), "!", 1);
+    rejected(pb_decode_profile("!", 1, 0, NULL, 0), PB_V1_INVALID);
+    pb_decode_report_t event = pb_decode_profile_report("!ǃ!", LEN("!ǃ!"), 0, "!", 1, 7, NULL, NULL);
+    assert(event.invalid_events == 1 && event.invalid_bytes == LEN("ǃ"));
+    expected(event.output, "!ǃ!", LEN("!ǃ!"));
+    rejected(pb_decode_profile(" ", 1, PB_DECODE_STRIP_WS, " ", 1), 1);
+    rejected(pb_decode_profile(" ", 1, PB_V1_AUTO, "!", 1), 1);
+    rejected(pb_encode_profile(NULL, 0, t, NULL, 1), 1);
+    rejected(pb_decode_profile(NULL, 0, t, NULL, 1), 1);
+    for (int byte = 0; byte < 256; byte++) {
+        const char ch = (char)byte;
+        for (int mode = 0; mode < 2; mode++) {
+            unsigned flags = mode ? t : 0;
+            if (byte >= 32 && byte <= 126) {
+                expected(pb_encode_profile(&ch, 1, flags, &ch, 1), &ch, 1);
+                expected(pb_decode_profile(&ch, 1, flags, &ch, 1), &ch, 1);
+                const char *glyph = pb_get_mapping((uint8_t)byte);
+                size_t len = pb_get_mapping_len((uint8_t)byte);
+                if (len > 1) {
+                    if (mode) expected(pb_decode_profile(glyph, len, flags, &ch, 1), glyph, len);
+                    else rejected(pb_decode_profile(glyph, len, flags, &ch, 1), PB_V1_INVALID);
+                }
+            } else {
+                rejected(pb_encode_profile("A", 1, flags, &ch, 1), 1);
+                rejected(pb_decode_profile("A", 1, flags, &ch, 1), 1);
+            }
+        }
+    }
+}
+
 int main(void) {
 #ifdef PB_NATIVE_C
     pb_init(NULL);
 #endif
+    profiles();
     /* All prior exports remain usable from the same packaged header. */
     expected(pb_encode("\0\n", 2, 0, NULL, 0), "·¶", LEN("·¶"));
-    expected(pb_encode("\0\n", 2, 0, "\0", 1), "\0¶", LEN("\0¶"));
+    rejected(pb_encode("\0\n", 2, 0, "\0", 1), 1);
+    rejected(pb_encode("!", 1, 0, NULL, 1), 1);
+    expected(pb_encode("!\0\n", 3, 0, "!!", 2), "!·¶", LEN("!·¶"));
     expected(pb_decode("·¶", LEN("·¶"), 0), "\0\n", 2);
     expected(pb_decode_report("·", LEN("·"), 0, 0, NULL, NULL).output, "\0", 1);
     assert(pb_apply_range(8, 1, 1, 1, 3).length == 3);

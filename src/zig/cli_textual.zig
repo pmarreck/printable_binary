@@ -47,14 +47,36 @@ pub fn convert(allocator: std.mem.Allocator, input: []const u8, options: Options
 	try validate(options, decoding);
 	if (options.auto_decode) return pb.decodeAuto(allocator, input, legacy);
 	if (!options.textual) return error.TextualModeRequired;
-	if (decoding) return if (options.untagged) pb.textual.decodePayload(allocator, input) else pb.textual.decode(allocator, input);
+	if (decoding) return if (options.untagged) pb.textual.decodePayloadPreserve(allocator, input, legacy.preserve_chars) else pb.textual.decode(allocator, input);
 	if (!options.untagged and !options.raw_input) {
 		// Errors reserve the same namespace as valid openers; source examples can
 		// always opt into literal encoding, without interpreting their bodies.
 		const leading = pb.textual.frame(input) catch return error.AlreadyTaggedInput;
 		if (leading != null) return error.AlreadyTaggedInput;
 	}
-	return if (options.untagged) pb.textual.encodePayload(allocator, input) else pb.textual.encode(allocator, input);
+	return if (options.untagged) pb.textual.encodePayloadPreserve(allocator, input, legacy.preserve_chars) else pb.textual.encode(allocator, input);
+}
+
+test "CLI untagged profile: every printable singleton releases its glyph" {
+	const allocator = std.testing.allocator;
+	const opts = Options{ .textual = true, .untagged = true };
+	for (0..256) |value| {
+		const chars = [_]u8{@intCast(value)};
+		const profile = pb.DecodeOptions{ .preserve_chars = &chars };
+		if (value < 32 or value > 126) {
+			try std.testing.expectError(error.InvalidPreserve, pb.decode(allocator, "", profile));
+			try std.testing.expectError(error.InvalidPreserve, convert(allocator, "", opts, false, profile));
+			try std.testing.expectError(error.InvalidPreserve, convert(allocator, "", opts, true, profile));
+			continue;
+		}
+		for ([_][]const u8{ &chars, pb.character_map[value] }) |literal| {
+			for ([_]bool{ false, true }) |decoding| {
+				const result = try convert(allocator, literal, opts, decoding, profile);
+				defer allocator.free(result);
+				try std.testing.expectEqualStrings(literal, result);
+			}
+		}
+	}
 }
 
 test "CLI textual: classify the complete option set" {

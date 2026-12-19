@@ -37,6 +37,44 @@ const run = (args, input, expected, status = 0, exe = binary) => {
 	assert.deepEqual(result.stdout, Buffer.from(expected), why);
 	return result.stderr.toString();
 };
+// All printable ASCII, including shell punctuation, passed as a single argv.
+const printable = String.fromCharCode(...Array.from({length:95}, (_, i) => 32 + i));
+const textMode = ['--textual','--untagged'];
+for (const mode of [[], textMode]) {
+	const flags = [...mode, '-P', printable];
+	run([...flags,'-d','--strict'], printable, printable);
+	run(flags, printable, printable);
+	const selected = ':/\\';
+	run([...mode,'--preserve',selected], selected + '!', selected + 'ǃ');
+	run([...mode,'-d','--strict','--preserve='+selected],selected+'ǃ',selected+'!');
+	run([...mode,'-d','--strict','-P',':'], '!', '', 1);
+}
+const allBytes = Buffer.from(Array.from({length:256},(_,i)=>i));
+const profile = glyphs.map((g,i)=>i>=32 && i<=126 ? String.fromCharCode(i) : g);
+assert.equal(new Set(profile).size,256);
+// Every subset is safe if no selected ASCII code can be owned by another byte.
+for (const [b,g] of glyphs.entries()) {
+	assert.equal([...g].length,1);
+	if (g.codePointAt(0) < 128) assert.equal(g.charCodeAt(0),b);
+}
+const released = glyphs.slice(32,127).filter(g => g.codePointAt(0) > 127).join('');
+run([...textMode,'-P',printable],released, released);
+run([...textMode,'-P',printable,'-d','--strict'],released,released);
+run(['-P',':','-P','!'],':!', '꞉!');
+run(['-P',printable],allBytes,profile.join(''));
+run(['-P',printable,'-d','--strict'],profile.join(''),allBytes);
+run(['-P',':','-d','--strict'],'꞉','',1);
+run(['-P',':','-d'],'꞉','꞉',1);
+const custom = [...textMode,'-P','::'];
+run(custom,':꞉'+M+ '中',':꞉'+M+M+'中');
+run([...custom,'-d','--strict'],':꞉'+M+M+'中',':꞉'+M+'中');
+run([...custom,'-d','--strict'],M+'꞉','',1);
+for (const args of [['-P','\x1f'],['-d','-P','\x7f'],['-P','Aé'],['-P','\n','-P','A'],
+	['--textual','-P',':'],['--decode-auto','-P',':'],['-d','-S','-P',' '],['-X','-P',':']]) {
+	const rejected = spawnSync(binary,args,{input:'A'});
+	assert.ifError(rejected.error);
+	assert.ok(rejected.status > 0 && !rejected.stdout.length && rejected.stderr.length, binary+' '+JSON.stringify(args));
+}
 run(['--textual'], source, T + '1_' + payload);
 run(['--decode-auto','--strict'], T + '1_' + payload, source);
 run(['--textual','--untagged'], source, payload);

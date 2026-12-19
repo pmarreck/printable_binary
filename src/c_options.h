@@ -18,7 +18,7 @@ typedef struct {
     bool tabs_mode;
     bool crlf_mode;
     bool strip_whitespace;
-    char preserve_chars[256];
+    const char *preserve_chars;
     int format_group;
     int format_groups_per_line;
     mappings_mode_t mappings_mode;
@@ -111,7 +111,7 @@ static void print_usage(const char *program_name) {
     fprintf(stderr, "  -t, --tabs         Preserve literal tabs (don't encode to visible glyph)\n");
     fprintf(stderr, "  -n, --crlf         Preserve literal CR/LF (don't encode to visible glyph)\n");
     fprintf(stderr, "  -w, --preserve-whitespace  Shorthand for -stn (preserve all whitespace)\n");
-    fprintf(stderr, "  -P, --preserve=CHARS       Preserve specific characters\n");
+    fprintf(stderr, "  -P, --preserve=CHARS       Printable ASCII on encode/decode (bytewise or --textual --untagged)\n");
     fprintf(stderr, "\nRange options (select byte range from input before processing):\n");
     fprintf(stderr, "  --range X-Y              Byte range, 0-indexed inclusive (e.g., --range 0-9)\n");
     fprintf(stderr, "  --start X                Start offset (negative = from end, like xxd -s)\n");
@@ -378,13 +378,7 @@ static options_t parse_options(int argc, char *argv[]) {
                 opts.tabs_mode = true;
                 opts.crlf_mode = true;
             } else if (long_option_equals(name, name_len, "preserve")) {
-                if (value && value[0] != '\0') {
-                    strncpy(opts.preserve_chars, value, sizeof(opts.preserve_chars) - 1);
-                    opts.preserve_chars[sizeof(opts.preserve_chars) - 1] = '\0';
-                } else {
-                    fprintf(stderr, "Error: --preserve requires a value (e.g., --preserve=abc)\n");
-                    exit(1);
-                }
+                select_preserve(&opts, value ? value : argv[++i]);
             } else if (long_option_equals(name, name_len, "format")) {
                 if (value && value[0] != '\0') {
                     parse_format_spec(&opts, value);
@@ -456,23 +450,10 @@ static options_t parse_options(int argc, char *argv[]) {
                     opts.container_mode = true;
                     pos++;
                     break;
-                case 'P': {
-                    if (arg[pos + 1] != '\0') {
-                        const char *value = &arg[pos + 1];
-                        strncpy(opts.preserve_chars, value, sizeof(opts.preserve_chars) - 1);
-                        opts.preserve_chars[sizeof(opts.preserve_chars) - 1] = '\0';
-                        pos = strlen(arg);
-                    } else if (i + 1 < argc && argv[i + 1][0] != '-') {
-                        const char *value = argv[++i];
-                        strncpy(opts.preserve_chars, value, sizeof(opts.preserve_chars) - 1);
-                        opts.preserve_chars[sizeof(opts.preserve_chars) - 1] = '\0';
-                        pos = strlen(arg);
-                    } else {
-                        fprintf(stderr, "Error: -P requires a value\n");
-                        exit(1);
-                    }
+                case 'P':
+                    select_preserve(&opts, arg[pos + 1] ? arg + pos + 1 : argv[++i]);
+                    pos = strlen(arg);
                     break;
-                }
                 case 'h':
                     opts.help_mode = true;
                     pos++;

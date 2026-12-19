@@ -1,4 +1,5 @@
 import { Codec, encodeUtf8String, sharedTextEncoder } from './codec.js';
+import { validatePreserve } from './profile.js';
 
 class PrintableBinary extends Codec {
   /**
@@ -55,6 +56,7 @@ class PrintableBinary extends Codec {
    * @returns {string} The hexlike-encoded string
    */
   hexlikeEncode(binaryData, options = {}) {
+    validatePreserve(options.preserve, { hexlike: true });
     // Convert ArrayBuffer to Uint8Array if needed
     if (binaryData instanceof ArrayBuffer) {
       binaryData = new Uint8Array(binaryData);
@@ -125,6 +127,7 @@ class PrintableBinary extends Codec {
    * @returns {{ data: Uint8Array, foundHex: boolean }} The decoded binary data and whether any hex sequences were found
    */
   hexlikeDecode(printableString, options = {}) {
+    validatePreserve(options.preserve, { hexlike: true });
     if (typeof printableString !== 'string') {
       throw new Error("Input must be a string");
     }
@@ -321,6 +324,7 @@ class PrintableBinary extends Codec {
 
 
   encodeToContainer(bytes, meta = {}, opts = {}) {
+    validatePreserve(opts.preserve, { container: true });
     if (!(bytes instanceof Uint8Array)) {
       throw new Error("encodeToContainer expects a Uint8Array");
     }
@@ -355,7 +359,8 @@ class PrintableBinary extends Codec {
    * @param {object|string} input
    * @returns {{ bytes: Uint8Array, meta: object }}
    */
-  decodeFromContainer(input) {
+  decodeFromContainer(input, options = {}) {
+    validatePreserve(options.preserve, { container: true });
     const c = typeof input === "string" ? this._parseLenient(input) : input;
     if (!c || typeof c !== "object") {
       throw new Error("Container must be a JSON object or JSON string");
@@ -418,10 +423,11 @@ class PrintableBinary extends Codec {
    * @param {string|Uint8Array} input
    * @returns {{ bytes: Uint8Array, filename: string, meta: object, kind: string }}
    */
-  decodeText(input, { mode = 'auto', strict = false } = {}) {
+  decodeText(input, { mode = 'auto', strict = false, preserve = '' } = {}) {
     if (!['auto', 'bytewise', 'textual', 'payload'].includes(mode)) throw new Error('Unknown decode mode');
     let trimmed = '';
     if (mode === 'auto') {
+      validatePreserve(preserve, { decodeAuto: true });
       if (typeof input === 'string') trimmed = input.trim();
       else if (input instanceof Uint8Array && input.includes(123)) {
         try { trimmed = new TextDecoder('utf-8', { fatal: true }).decode(input).trim(); }
@@ -437,7 +443,7 @@ class PrintableBinary extends Codec {
       }
     }
     const options = { decodeAuto: mode === 'auto', textual: mode === 'textual' || mode === 'payload',
-      untagged: mode === 'payload' };
+      untagged: mode === 'payload', preserve };
     const { bytes, summary } = this.decodeReport(input, options);
     if (strict && summary.invalid_events) throw new Error('Invalid encoded input: ' +
       summary.invalid_events + ' events, ' + summary.invalid_bytes + ' bytes');

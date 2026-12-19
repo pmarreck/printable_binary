@@ -8,6 +8,35 @@ assert.equal(BrowserEntry, PrintableBinary);
 const marker = '\uf000', tag = marker + 'ρΤ1_';
 const textual = {textual:true}, payload = {textual:true, untagged:true}, auto = {decodeAuto:true};
 const bytes = s => new TextEncoder().encode(s);
+const printable = Array.from({length:95}, (_, i) => String.fromCharCode(i+32)).join('');
+const profile = { preserve: printable + '""' };
+const readable = { ...payload, ...profile };
+assert.equal(pb.decodeReport(printable, profile).summary.invalid_events, 0);
+for (const options of [profile, readable]) {
+  assert.equal(pb.encodeString(printable, options), printable);
+  assert.deepEqual(pb.decodeStrict(printable, options), bytes(printable));
+}
+for (const { byte, mapping } of pb.getMappings().slice(32,127)) {
+  if (mapping === String.fromCharCode(byte)) continue;
+  assert.throws(() => pb.decodeStrict(mapping, profile), /Invalid encoded input/);
+  assert.deepEqual(pb.decodeReport(mapping, profile).bytes, bytes(mapping));
+  assert.equal(pb.encodeString(mapping, readable), mapping);
+  assert.deepEqual(pb.decodeStrict(mapping, readable), bytes(mapping));
+  assert.throws(() => pb.decodeStrict(marker + mapping, readable), /Invalid encoded input/);
+}
+assert.equal(pb.encodeString('"'), 'ˮ', 'preserve must not mutate the base codec');
+for (const preserve of ['\0', '\n', '\x1f', '\x7f', 'é', '中', 'x\t', '🙂']) {
+  assert.throws(() => pb.encodeString('', {preserve}), /ASCII/);
+  assert.throws(() => pb.decode('', {preserve}), /ASCII/);
+}
+for (const opts of [textual, auto, { stripWhitespace:true }]) {
+  assert.throws(() => pb.decode('', {...opts, ...profile}), /preserve/);
+}
+assert.throws(() => pb.encodeString('', {...textual, ...profile}), /preserve/);
+assert.throws(() => pb.hexlikeEncode(bytes(''), profile), /preserve/);
+assert.throws(() => pb.hexlikeDecode('', profile), /preserve/);
+assert.throws(() => pb.encodeToContainer(bytes(''), {}, profile), /preserve/);
+assert.throws(() => pb.decodeFromContainer(pb.encodeToContainer(bytes('')), profile), /preserve/);
 assert.equal(pb.encodeString('中文 ¶\n' + marker, textual), tag + '中文 ¶¶' + marker + marker);
 assert.deepEqual(pb.decodeStrict('ρΒ_·¶/ρΒ', auto), Uint8Array.of(0,10));
 assert.deepEqual(pb.decodeStrict('ρΤ_·¶/ρΤ', textual), Uint8Array.of(0,10));

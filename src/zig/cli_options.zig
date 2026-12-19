@@ -147,12 +147,14 @@ pub fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8) !Option
                 opts.format_group = parsed.group;
                 opts.format_groups_per_line = parsed.per_line;
             } else if (std.mem.startsWith(u8, name, "preserve=")) {
+                _ = try pb.Profile.init(name[9..]);
                 if (opts.preserve_chars) |old| allocator.free(old);
                 opts.preserve_chars = try allocator.dupe(u8, name[9..]);
             } else if (std.mem.eql(u8, name, "preserve")) {
                 // --preserve CHARS (space-separated)
                 if (i + 1 < args.len) {
                     i += 1;
+                    _ = try pb.Profile.init(args[i]);
                     if (opts.preserve_chars) |old| allocator.free(old);
                     opts.preserve_chars = try allocator.dupe(u8, args[i]);
                 } else {
@@ -274,11 +276,13 @@ pub fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8) !Option
                     },
                     'P' => {
                         if (j + 1 < arg.len) {
+                            _ = try pb.Profile.init(arg[j + 1 ..]);
                             if (opts.preserve_chars) |old| allocator.free(old);
                             opts.preserve_chars = try allocator.dupe(u8, arg[j + 1 ..]);
                             break;
                         } else if (i + 1 < args.len) {
                             i += 1;
+                            _ = try pb.Profile.init(args[i]);
                             if (opts.preserve_chars) |old| allocator.free(old);
                             opts.preserve_chars = try allocator.dupe(u8, args[i]);
                         } else {
@@ -329,7 +333,7 @@ pub fn printUsage(io: std.Io, allocator: std.mem.Allocator, ndjson: bool) void {
         \\  -t, --tabs         Preserve literal tabs (don't encode to visible glyph)
         \\  -n, --crlf         Preserve literal CR/LF (don't encode to visible glyph)
         \\  -w, --preserve-whitespace  Shorthand for -stn (preserve all whitespace)
-        \\  -P, --preserve=CHARS       Preserve specific characters
+        \\  -P, --preserve=CHARS       Printable ASCII to preserve on both sides (untagged only)
         \\
         \\Range options (select byte range from input before processing):
         \\  --range X-Y              Byte range, 0-indexed inclusive (e.g., --range 0-9)

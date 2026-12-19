@@ -1,4 +1,5 @@
 import { encodeTextual, bounds, recoverUnit, textualTag, bytewiseTag, hasLeadingTag } from './textual.js';
+import { validatePreserve } from './profile.js';
 
 /**
  * PrintableBinary JavaScript Implementation
@@ -157,6 +158,17 @@ export class Codec {
     return parseCharacterMap(text);
   }
 
+  // Construct a private snapshot so concurrent decodes cannot mutate the
+  // base codec or each other's tables. Rebuild both directions together.
+  // @big_o {"function":"Codec._active","id":"js_preserve_map","n":"profile code units","work":"profile entries and fixed-size map rebuild","model":"O(n)"}
+  _active(options) {
+    const preserve = validatePreserve(options.preserve, options);
+    if (!preserve) return this;
+    const map = Array.from(this.encodeMap.values());
+    for (const ch of preserve) map[ch.charCodeAt(0)] = ch;
+    return new Codec({ map });
+  }
+
   buildMaps(mapLines) {
     if (!Array.isArray(mapLines) || mapLines.length < 256) {
       throw new Error('PrintableBinary: character map must be an array of 256 entries');
@@ -186,7 +198,7 @@ export class Codec {
    * @param {boolean} options.spaces - Preserve literal spaces (don't encode to ␣)
    * @param {boolean} options.tabs - Preserve literal tabs (don't encode to ⇥)
    * @param {boolean} options.crlf - Preserve literal CR/LF (don't encode to ⏎/↧)
-   * @param {string} options.preserve - String of specific characters to preserve
+   * @param {string} options.preserve - Printable ASCII literals in a shared untagged profile
    * @param {string} options.format - Format specification (e.g., "8x10" for 8 chars per group, 10 groups per line)
    * @returns {string} The encoded printable string
    */
@@ -200,7 +212,8 @@ export class Codec {
       throw new Error("Input must be a Uint8Array or ArrayBuffer");
     }
 
-    if (options.textual) return encodeTextual(this, binaryData, options);
+    const active = this._active(options);
+    if (options.textual) return encodeTextual(active, binaryData, options);
 
     // Optimization: Build string in chunks to avoid massive array join
     // Join operations on million-element arrays are slow
@@ -211,13 +224,6 @@ export class Codec {
     const spacesMode = options.spaces === true;
     const tabsMode = options.tabs === true;
     const crlfMode = options.crlf === true;
-    const preserveChars = options.preserve || '';
-
-    // Build a Set of byte values to preserve
-    const preserveSet = new Set();
-    for (let i = 0; i < preserveChars.length; i++) {
-      preserveSet.add(preserveChars.charCodeAt(i));
-    }
 
     for (let i = 0; i < binaryData.length; i++) {
       const byte = binaryData[i];
@@ -230,10 +236,8 @@ export class Codec {
         encoded = '\t';
       } else if (crlfMode && (byte === 0x0A || byte === 0x0D)) {
         encoded = String.fromCharCode(byte);
-      } else if (preserveSet.has(byte)) {
-        encoded = String.fromCharCode(byte);
       } else {
-        encoded = this.encodeMap.get(byte);
+        encoded = active.encodeMap.get(byte);
       }
 
       if (encoded !== undefined) {
@@ -293,7 +297,7 @@ export class Codec {
     const charsPerGroup = parseInt(match[1], 10);
     const groupsPerLine = parseInt(match[2], 10);
     const glyphs = Array.from(encoded);
-    const groupSeparator = options.spaces ? '\t' : ' ';
+    const groupSeparator = options.spaces || options.preserve?.includes(' ') ? '\t' : ' ';
 
     if (groupsPerLine === 1) {
       const result = [];
@@ -388,6 +392,7 @@ export class Codec {
   // One scanner serves synchronous libraries and backpressure-aware adapters.
   // It yields only closed invalid spans, then returns the bytes and summary.
   *_decodeEvents(input, options) {
+    const active = this._active(options);
     if (typeof input === 'string') {
       if (options.spaces && options.warnOnIndent) warnSpacesAfterNewline(input);
       input = encodeUtf8String(input);
@@ -416,7 +421,7 @@ export class Codec {
       return event;
     };
     while (textual && position < input.length) {
-      const { bytes, consumed, valid } = recoverUnit(this, input, position);
+      const { bytes, consumed, valid } = recoverUnit(active, input, position);
       if (valid) {
         const event = close();
         if (event) yield event;
@@ -435,7 +440,7 @@ export class Codec {
       let value, length = 0;
       if (options.spaces && byte === 32) { value = 32; length = 1; }
       else if (!ignored) {
-        let node = this.decodeTrie;
+        let node = active.decodeTrie;
         for (let next = position; next < input.length; next++) {
           node = node.children.get(input[next]);
           if (!node) break;

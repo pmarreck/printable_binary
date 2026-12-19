@@ -1,7 +1,40 @@
 use printable_binary::{
     decode, decode_into_with_options, decode_with_options, encode, encode_into_with_options,
-    encode_with_options, DecodeOptions, EncodeOptions,
+    encode_with_options, recovery, textual, DecodeOptions, EncodeOptions, Preserve,
 };
+
+#[test]
+fn printable_profiles_replace_only_the_selected_entry() {
+    let domain: Vec<_> = (0..=255u8).collect();
+    for &b in &domain {
+        let profile = Preserve::new(&[b]);
+        if !(32..=126).contains(&b) {
+            assert!(profile.is_err());
+            continue;
+        }
+        let profile = profile.unwrap();
+        let mut image = std::collections::HashSet::new();
+        for &v in &domain {
+            let glyph = profile.encode(&[v]);
+            assert_eq!(glyph, if v == b { vec![b] } else { encode(&[v]) });
+            assert!(image.insert(glyph));
+        }
+        let wire = profile.encode(&domain);
+        let decoded =
+            recovery::decode_bytewise_with(&wire, DecodeOptions::default(), profile, |_| {
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        assert_eq!(decoded.summary.invalid_events, 0);
+        assert_eq!(decoded.bytes, domain);
+        let literal = encode(&[b]);
+        assert_eq!(textual::encode_payload_with(&literal, profile), literal);
+        let text =
+            recovery::decode_textual_payload_with(&literal, profile, |_| Ok::<_, ()>(())).unwrap();
+        assert_eq!(text.summary.invalid_events, 0);
+        assert_eq!(text.bytes, literal);
+    }
+}
 
 #[test]
 fn spaces_mode_only_changes_the_space_byte_and_has_a_unique_image() {
