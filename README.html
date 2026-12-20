@@ -79,6 +79,7 @@ input:disabled{opacity:.55}
 .shell{background:#193549;margin-top:22px}
 .shell p{font-size:14px;margin:5px 0 14px;color:#d1e4ed}
 #tty{min-height:94px;overflow:hidden}
+#tty,#tty textarea{caret-color:transparent}
 #tty:focus-within{box-shadow:0 2px var(--lime)}
 :focus-visible{outline:3px solid #df7412;outline-offset:3px}
 #modes{padding:44px 0 24px}
@@ -378,6 +379,15 @@ async function mountPrompt(element,onLine) {
   });
   element.parentElement.hidden=false;
   term.open(element);
+  // Ghostty can focus either its editable host or its keyboard input.
+  const syncCursor=()=>{
+    term.options.cursorBlink=document.hasFocus() && element.matches(':focus-within');
+  };
+  element.addEventListener('focusin',syncCursor);
+  element.addEventListener('focusout',syncCursor);
+  window.addEventListener('focus',syncCursor);
+  window.addEventListener('blur',syncCursor);
+  syncCursor();
   const fit=()=>term.resize(Math.max(18,Math.floor(element.clientWidth/10)),5);
   fit();
   new ResizeObserver(fit).observe(element);

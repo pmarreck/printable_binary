@@ -76,6 +76,30 @@ try {
     console.log(width,await js('[document.activeElement.tagName,document.activeElement.closest("#tty")!==null,window.scrollY,byId("decoded").textContent]'));
     if(width<600) assert.equal(await js('document.activeElement.tagName'),'BODY');
     else assert.ok(await js('document.activeElement===byId("tty") && !window.scrollY'));
+    // Observe actual painted frames, not just the terminal's configuration.
+    await js(`
+      const tty=byId("tty"), canvas=tty.querySelector("canvas");
+      const hasBlock=()=>{
+        const data=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
+        let pixels=0;
+        for(let i=0;i<data.length;i+=4) {
+          if(data[i]===207 && data[i+1]===249 && data[i+2]===129) pixels++;
+        }
+        return pixels>48;
+      };
+      tty.focus({preventScroll:true});
+    `);
+    const transparent='rgba(0, 0, 0, 0)';
+    assert.equal(await js('getComputedStyle(tty).caretColor'),transparent);
+    assert.notEqual(await js('getComputedStyle(hex).caretColor'),transparent);
+    await wait('hasBlock()');
+    await wait('!hasBlock()');
+    await wait('hasBlock()');
+    await js('tty.querySelector("textarea").focus({preventScroll:true})');
+    assert.equal(await js('getComputedStyle(document.activeElement).caretColor'),transparent);
+    await wait('!hasBlock()');
+    await js('hex.focus({preventScroll:true})');
+    await wait('hasBlock()');
     if(process.argv.includes('--capture')){
       const shot=async (name,clip)=>writeFileSync(name,Buffer.from((await tab('Page.captureScreenshot',{clip,captureBeyondViewport:true})).data,'base64'));
       await shot('result-view-'+width+'.png',{x:0,y:0,width,height:width<600?1900:1200,scale:1});

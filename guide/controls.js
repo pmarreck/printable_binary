@@ -41,6 +41,15 @@ async function mountPrompt(element,onLine) {
   });
   element.parentElement.hidden=false;
   term.open(element);
+  // Ghostty can focus either its editable host or its keyboard input.
+  const syncCursor=()=>{
+    term.options.cursorBlink=document.hasFocus() && element.matches(':focus-within');
+  };
+  element.addEventListener('focusin',syncCursor);
+  element.addEventListener('focusout',syncCursor);
+  window.addEventListener('focus',syncCursor);
+  window.addEventListener('blur',syncCursor);
+  syncCursor();
   const fit=()=>term.resize(Math.max(18,Math.floor(element.clientWidth/10)),5);
   fit();
   new ResizeObserver(fit).observe(element);

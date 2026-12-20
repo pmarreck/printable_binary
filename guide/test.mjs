@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
+import {runInNewContext} from 'node:vm';
 const read = file => readFileSync(file, 'utf8');
 const md = read('README.md');
 assert.ok(md.includes('Hi·ˮ⧷Ż¶'));
@@ -39,3 +40,32 @@ assert.notEqual(cli(['-d','--strict','-P',':'],Buffer.from('꞉')).status,0);
 assert.notEqual(cli(['--textual','-P',':'],fixture).status,0);
 assert.equal(cli([],new Uint8Array()).stdout.length,0);
 console.log('PASS: guide WASI host, CLI oracle, strict failures and profiles');
+
+// Exercise the shipped prompt with focus changes, without a browser or real timers.
+const host=new EventTarget(), win=new EventTarget();
+let focused=true, active=true, options;
+host.parentElement={};
+host.matches=selector=>selector===':focus-within' && focused;
+const mount=runInNewContext(read('guide/controls.js')+'\nmountPrompt', {
+  window:win, document:{hasFocus:()=>active},
+  ResizeObserver:class {observe(){}},
+  GhosttyWeb:{init:async()=>{},Terminal:class {
+    constructor(config){ options=this.options=config; }
+    open(){} resize(){} onData(){}
+  }}
+});
+await mount(host,()=>{});
+assert.equal(options.cursorBlink,true,'focused prompt should blink after open');
+focused=false;
+host.dispatchEvent(new Event('focusout'));
+assert.equal(options.cursorBlink,false);
+focused=true;
+host.dispatchEvent(new Event('focusin'));
+assert.equal(options.cursorBlink,true);
+active=false;
+win.dispatchEvent(new Event('blur'));
+assert.equal(options.cursorBlink,false);
+active=true;
+win.dispatchEvent(new Event('focus'));
+assert.equal(options.cursorBlink,true);
+console.log('PASS: terminal cursor follows prompt and window focus');
