@@ -14,6 +14,8 @@ $ printf '%s' 'Hi·ˮ⧷Ż¶' | printable-binary -d --strict | od -An -tx1
 
 Only stdout is shown. Bytewise mode uses one glyph per byte. Use `--textual` to keep multilingual text readable and `--decode-auto` to read its tagged output.
 
+[Try the interactive byte lab](https://pmarreck.github.io/printable_binary/README.html) · [Convert a file](https://pmarreck.github.io/printable_binary/)
+
 In the [February 2026 M4 Max benchmark](docs/experiments/apple-m4-max-2026-02-23.md), the Zig CLI encoded the 1M random sample in 7.088 ms median versus 12.194 ms for Lua. These are historical runs, not measurements of the current build.
 
 ## Overview
@@ -209,6 +211,12 @@ configuration is separate from building. See the
 retained generations, runtime dependencies, and verification limits.
 
 ### Web Interface
+
+The [byte lab](https://pmarreck.github.io/printable_binary/README.html#lab) runs the C CLI as WebAssembly in your browser. Edit up to 256 bytes of hex, try a multilingual log or preserve punctuation with `-P`, then compare the recovered bytes and copy the equivalent Bash pipeline. The Ghostty prompt accepts hex pairs, not shell commands.
+
+To check the published guide locally, run `nix build .#guide --out-link result-guide` and compare `result-guide/README.html` with the checked-in `README.html`. The build uses this introduction, CLI example and benchmark citation. Run `node guide/browser.mjs` with Chromium on PATH to exercise the page, including its static fallback.
+
+For files larger than a lab sample, use the separate file converter:
 
 - Live demo: <https://pmarreck.github.io/printable_binary/>
 - Two explicit modes, selected by tabs:
