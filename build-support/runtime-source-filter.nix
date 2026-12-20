@@ -3,6 +3,7 @@
 root:
 let
 	excluded = map (relative: "${toString root}/${relative}") [
+		"README.html" "guide"
 		"README.md" "README_IMPLEMENTATIONS.md" "PLAN.md" "INTENT.md"
 		".dirtree-state" "docs/PLAN_LOG.md" "docs/plan_context/current-work.md"
 	];

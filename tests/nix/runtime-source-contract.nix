@@ -4,6 +4,8 @@ let
 	cases = [
 		{ path = "/project/PLAN.md"; include = false; }
 		{ path = "/project/README.md"; include = false; }
+		{ path = "/project/README.html"; include = false; }
+		{ path = "/project/guide"; include = false; }
 		{ path = "/project/README_IMPLEMENTATIONS.md"; include = false; }
 		{ path = "/project/INTENT.md"; include = false; }
 		{ path = "/project/.dirtree-state"; include = false; }

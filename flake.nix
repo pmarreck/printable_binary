@@ -336,6 +336,7 @@
           source = ./.;
         };
         allPackages = buildProducts // {
+          guide = import ./guide/package.nix { inherit pkgs printableBinaryWasm; };
           inherit printableBinaryNative printableBinaryWasm printableBinaryZig tagRecognition;
           textualSizeStudy = pkgs.writeShellScriptBin "printable-binary-textual-size-study" ''
             exec ${pkgs.nodejs_24}/bin/node ${packageSource}/tests/benchmark/textual_size/study.mjs "$@"
@@ -515,6 +516,7 @@
           # implementations and the 256-row source-byte mapping reference.
           test-docs-benchmark-contract = pkgs.stdenvNoCC.mkDerivation {
             name = "test-docs-benchmark-contract";
+            guideTest = "node guide/test.mjs ${printableBinaryWasm}/bin/printable-binary.wasm ${printableBinaryZig}/bin/printable-binary ${allPackages.guide}/README.html";
             src = ./.;
             nativeBuildInputs = with pkgs; [ bash binutils file gawk gnugrep jq nodejs_24 ];
             PB_REQUIRED_CI_TARGETS = pkgs.writeText "printable-binary-required-ci-targets" (pkgs.lib.concatStringsSep "\n"
@@ -523,6 +525,7 @@
               export HOME=$TMPDIR
               bash ./tests/test_docs_benchmark_contract
               node tests/unit/test-codec-tag-docs.mjs
+              $guideTest
             '';
             installPhase = "mkdir -p $out && touch $out/passed";
           };

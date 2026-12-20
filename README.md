@@ -3,11 +3,22 @@
 [![Mechatron Prime CI](https://img.shields.io/endpoint?url=https%3A%2F%2Fthelio-nixos.tail66c90.ts.net%2Fbadges%2Fprintable_binary.json&style=for-the-badge)](https://thelio-nixos.tail66c90.ts.net/mechatron-prime/)
 [![GitHub CI](https://github.com/pmarreck/printable_binary/actions/workflows/ci.yml/badge.svg?branch=yolo)](https://github.com/pmarreck/printable_binary/actions/workflows/ci.yml)
 
-A cross-platform utility with LuaJIT, C, Zig, Roc, JavaScript/Node, Rust, WebAssembly, and Cosmopolitan **Actually Portable Executable (APE)** variants for encoding arbitrary binary data into human-readable UTF-8 text, and then decoding it back to the original binary data.
+Read binary data in your terminal without letting control bytes take it over. PrintableBinary turns any bytes into reversible UTF-8, keeps embedded words visible and restores even malformed UTF-8 exactly. Use the CLI, browser, libraries or C ABI. Try seven bytes: Hi, NUL, a quote, a backslash, FF and a newline.
+
+```console
+$ printf 'Hi\000"\134\377\n' | printable-binary
+Hi·ˮ⧷Ż¶
+$ printf '%s' 'Hi·ˮ⧷Ż¶' | printable-binary -d --strict | od -An -tx1
+ 48 69 00 22 5c ff 0a
+```
+
+Only stdout is shown. Bytewise mode uses one glyph per byte. Use `--textual` to keep multilingual text readable and `--decode-auto` to read its tagged output.
+
+In the [February 2026 M4 Max benchmark](docs/experiments/apple-m4-max-2026-02-23.md), the Zig CLI encoded the 1M random sample in 7.088 ms median versus 12.194 ms for Lua. These are historical runs, not measurements of the current build.
 
 ## Overview
 
-PrintableBinary is designed to [de]serialize binary data to/from a visually distinct, human-readable format that is also copy-pastable and embeddable in any UTF-8-aware context. It's an alternative to hexadecimal encoding that offers better visual density and makes embedded ASCII text immediately recognizable, while also making it possible to incorporate binary data into text-based formats (such as JSON, TOML, XML, YAML, etc.) without escaping issues.
+Inspect a pipe with `--passthrough`, paste a binary test fixture into source code, or [convert a file locally in your browser](https://pmarreck.github.io/printable_binary/). The bytewise alphabet avoids many syntax-sensitive characters. Use the host format's own serializer when embedding output.
 
 ### Self-hosted CI
 
@@ -16,11 +27,9 @@ Mechatron Prime builds the exact committed target list in
 onboarding, webhook, and live-verification procedure, follow the canonical
 [Mechatron Prime CI guide](https://github.com/pmarreck/mechatron-prime/blob/yolo/MECHATRON_PRIME_CI.md).
 
-This implementation allows you to view binary data directly in a terminal (it even has a pipe inspection mode with `--passthrough`) without breaking the display, making it particularly useful for debugging, logging, sharing binary data in human-readable form, embedding binary values directly in tests as legible inline literals instead of separate fixture files, and even dragging files into a web UI for instant encode/decode.
-
 ## Features
 
-- **Multiple Implementations**: Available as a LuaJIT script, native C CLI, Cosmopolitan APE, Zig CLI, Roc CLI, JavaScript module/Node CLI, WebAssembly CLI, and Rust CLI and library for maximum flexibility
+- **Multiple Implementations**: Zig (default), C, C via Zig FFI, Cosmopolitan **Actually Portable Executable (APE)**, Rust, Roc, WebAssembly, LuaJIT and Node. See the [library and CLI matrix](README_IMPLEMENTATIONS.md#capability-matrix).
 - **Web & Node.js Tooling**: Drag-and-drop browser interface and a Node-based CLI wrapper share the same encode/decode core for cross-platform workflows
 - **Visually Distinct Characters**: Each of the 256 possible byte values maps to a unique, visually distinct UTF-8 character
 - **ASCII Passthrough**: Standard printable ASCII characters (32-126) largely remain themselves for immediate recognition

@@ -28,6 +28,7 @@ let
 			export PB_REQUIRED_CI_TARGETS=${checks.test-docs-benchmark-contract.PB_REQUIRED_CI_TARGETS}
 			bash tests/test_docs_benchmark_contract || exit 1
 			node tests/unit/test-codec-tag-docs.mjs || exit 1
+			${checks.test-docs-benchmark-contract.guideTest} || exit 1
 		'';
 		test-c = ''
 			${native "test-c"}/libexec/test-c-textual || exit 1
