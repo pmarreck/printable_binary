@@ -1,6 +1,8 @@
 // Run against each installed command (including wrappers), never PATH.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createCodec } from '../benchmark/textual_size/codec.mjs';
@@ -69,10 +71,26 @@ const custom = [...textMode,'-P','::'];
 run(custom,':꞉'+M+ '中',':꞉'+M+M+'中');
 run([...custom,'-d','--strict'],':꞉'+M+M+'中',':꞉'+M+'中');
 run([...custom,'-d','--strict'],M+'꞉','',1);
+// An option parser can exit before spawnSync writes to its stdin pipe (EPIPE).
+// Preload the same nonempty input in the product's private scratch directory.
+const probe = join(mkdtempSync(join(tmpdir(), 'pb-argv-')), 'input');
+writeFileSync(probe, 'A');
+function withProbe(args) {
+	const fd = openSync(probe, 'r');
+	try {
+		const result = spawnSync(binary, args, {stdio: [fd, 'pipe', 'pipe']});
+		assert.ifError(result.error);
+		return result;
+	} finally {
+		closeSync(fd);
+	}
+}
+const accepted = withProbe([]);
+assert.equal(accepted.status, 0);
+assert.deepEqual(accepted.stdout, Buffer.from('A'));
 for (const args of [['-P','\x1f'],['-d','-P','\x7f'],['-P','Aé'],['-P','\n','-P','A'],
 	['--textual','-P',':'],['--decode-auto','-P',':'],['-d','-S','-P',' '],['-X','-P',':']]) {
-	const rejected = spawnSync(binary,args,{input:'A'});
-	assert.ifError(rejected.error);
+	const rejected = withProbe(args);
 	assert.ok(rejected.status > 0 && !rejected.stdout.length && rejected.stderr.length, binary+' '+JSON.stringify(args));
 }
 run(['--textual'], source, T + '1_' + payload);
