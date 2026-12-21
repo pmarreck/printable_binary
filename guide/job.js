@@ -1,19 +1,25 @@
-
-// Only allow the three lab modes. These streams exist for a single message.
-self.onmessage = ({data:{module,bytes,mode,keep}}) => {
+// Each invocation receives only argv and three memory pipes.
+self.onmessage = ({data:{module,bytes,args,decode}}) => {
   try {
     const program = new WebAssembly.Module(Uint8Array.from(atob(module), c=>c.charCodeAt(0)));
-    const args = mode==='bytes' ? [] : mode==='tag' ? ['--textual'] : ['--textual','--untagged'];
-    if (keep) args.push('-P',keep);
-    const decode = mode==='tag' ? ['--decode-auto','--strict'] : ['-d','--strict',...args];
-    const run = (args,input) => {
-      const result = runCli(program,['printable-binary',...args],input);
-      if (result.status) throw Error(new TextDecoder().decode(result.stderr).split('\n')[0] || 'CLI rejected the input');
-      return result.stdout;
-    };
-    const wire = run(args,bytes);
-    const output = run(decode,wire);
-    if (output.length !== bytes.length || !bytes.every((b,i)=>output[i]===b)) throw Error('Byte mismatch on strict decode');
-    self.postMessage({wire,output,args,decode});
-  } catch(e) { self.postMessage({error:e.message}); }
+    const text = bytes => new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes);
+    const hex = bytes => Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(' ');
+    const run = (argv,input) => runCli(program,['printable-binary',...argv],input);
+    const source = Uint8Array.from(bytes);
+    const first = run(args,source);
+    const info = {stderr:text(first.stderr)};
+    let recovered = hex(first.stdout);
+    let code = first.status;
+    if (decode && !code) {
+      const second = run(decode,first.stdout);
+      info['decode stderr'] = text(second.stderr);
+      code = second.status;
+      recovered = hex(second.stdout);
+      if (!code && (source.length !== second.stdout.length || !source.every((b,i)=>second.stdout[i]===b))) {
+        throw Error('Byte mismatch on strict decode.');
+      }
+    }
+    self.postMessage({kind:'done',code,bytes:first.stdout,text:text(first.stdout),recovered,info,
+      detail:code ? 'CLI exited with status '+code : decode ? bytes.length+' bytes verified' : 'CLI exited with status 0'});
+  } catch (e) { self.postMessage({kind:'error',text:e.message}); }
 };

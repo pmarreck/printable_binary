@@ -6,8 +6,16 @@ const read = file => readFileSync(file, 'utf8');
 const md = read('README.md');
 assert.ok(md.includes('Hi·ˮ⧷Ż¶'));
 const page = read('README.html');
+const converter=read('index.html');
+assert.ok(converter.includes('<script id="elm">') && converter.includes('Elm.Files.init'));
+assert.ok(converter.includes('id="frontmatter"') && converter.includes('id="fallback"'));
+assert.ok(converter===read(process.argv[4].replace(/README\.html$/, 'index.html')), 'index.html is stale: rebuild .#guide');
 const generated = read(process.argv[4]);
 assert.ok(generated.includes('Hi·ˮ⧷Ż¶') && generated.includes('id="frontmatter"'));
+assert.ok(page.includes('Elm.Lab.init') && page.includes('id="elm"'));
+for (const html of [page, converter]) {
+  assert.ok(html.includes('https://usgraphics.com/products/berkeley-mono'));
+}
 assert.ok(page === generated, 'README.html is stale: rebuild .#guide');
 const fixture = Buffer.from('486900225cff0a', 'hex');
 const expected = 'Hi·ˮ⧷Ż¶';
@@ -39,33 +47,56 @@ assert.notEqual(cli(['-d','--strict'],Uint8Array.of(255)).status,0);
 assert.notEqual(cli(['-d','--strict','-P',':'],Buffer.from('꞉')).status,0);
 assert.notEqual(cli(['--textual','-P',':'],fixture).status,0);
 assert.equal(cli([],new Uint8Array()).stdout.length,0);
+for (const value of ['a:b!','9:☃?']) {
+  const input=Buffer.from(value), args=['-P',':'];
+  const actual=cli(args,input);
+  assert.equal(actual.status,0);
+  assert.deepEqual(Buffer.from(actual.stdout),native(args,input));
+}
+assert.notEqual(cli(['--not-a-real-option'],fixture).status,0);
 console.log('PASS: guide WASI host, CLI oracle, strict failures and profiles');
 
-// Exercise the shipped prompt with focus changes, without a browser or real timers.
-const host=new EventTarget(), win=new EventTarget();
-let focused=true, active=true, options;
-host.parentElement={};
-host.matches=selector=>selector===':focus-within' && focused;
-const mount=runInNewContext(read('guide/controls.js')+'\nmountPrompt', {
-  window:win, document:{hasFocus:()=>active},
-  ResizeObserver:class {observe(){}},
-  GhosttyWeb:{init:async()=>{},Terminal:class {
-    constructor(config){ options=this.options=config; }
-    open(){} resize(){} onData(){}
-  }}
-});
-await mount(host,()=>{});
-assert.equal(options.cursorBlink,true,'focused prompt should blink after open');
-focused=false;
-host.dispatchEvent(new Event('focusout'));
-assert.equal(options.cursorBlink,false);
-focused=true;
-host.dispatchEvent(new Event('focusin'));
-assert.equal(options.cursorBlink,true);
-active=false;
-win.dispatchEvent(new Event('blur'));
-assert.equal(options.cursorBlink,false);
-active=true;
-win.dispatchEvent(new Event('focus'));
-assert.equal(options.cursorBlink,true);
-console.log('PASS: terminal cursor follows prompt and window focus');
+// Exercise the pinned paint pass with deterministic focus events. The browser
+// suite separately samples the canvas and checks the glyph at the edit point.
+const adapter=read(process.argv[4].replace(/README\.html$/, 'ghostty.mjs')).replace(/^export /gm,'');
+assert.ok(page.includes(adapter));
+const host=new EventTarget(), win=new EventTarget(), doc=new EventTarget(), reduced=new EventTarget();
+let focused=true, active=true, now=0, alpha;
+host.contains=()=>focused;
+doc.hasFocus=()=>active;
+doc.createElement=()=>({getContext:()=>({resetTransform(){},clearRect(){},setTransform(){}})});
+const cursorPass=runInNewContext(adapter+'\ncursorPass',{window:win,document:doc,matchMedia:()=>reduced});
+const renderer={
+  render(){},renderCursor(){},getMetrics(){},renderCellText(){},setCursorBlink(flag){assert.equal(flag,false)},
+  metrics:{width:9,height:18},devicePixelRatio:1,isInSelection:()=>false,
+  currentBuffer:{getLine:()=>[{codepoint:32},{codepoint:32}]},
+  ctx:{save(){},restore(){},drawImage(){alpha=this.globalAlpha}}
+};
+const controller=new AbortController();
+const release=cursorPass({renderer,options:{}},host,true,()=>now,controller.signal);
+function paint(time,x=0){
+  now=time;
+  alpha=0;
+  renderer.renderCursor(x,0);
+  return alpha;
+}
+assert.deepEqual([0,250,500,750,1000].map(t=>paint(t)),[1,.5,0,.5,1]);
+for (const [target,off,on,change] of [
+  [host,'focusout','focusin',value=>{focused=value}],
+  [win,'blur','focus',value=>{active=value}],
+  [doc,'visibilitychange','visibilitychange',value=>{doc.hidden=!value}],
+  [reduced,'change','change',value=>{reduced.matches=!value}]
+]){
+  assert.equal(paint(now+500),0);
+  change(false);
+  target.dispatchEvent(new Event(off));
+  assert.equal(paint(now),1);
+  change(true);
+  target.dispatchEvent(new Event(on));
+  assert.equal(paint(now),1);
+}
+assert.equal(paint(now+500),0);
+assert.equal(paint(now,1),1);
+controller.abort();
+release();
+console.log('PASS: shipped cursor pass, movement, visibility, focus and reduced motion');

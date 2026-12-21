@@ -8,6 +8,7 @@ builtins.all (case: filter case.path case.type == case.include) [
   { path = "/project/src"; type = "directory"; include = true; }
   { path = "/project/README.md"; type = "regular"; include = false; }
   { path = "/project/README.html"; type = "regular"; include = false; }
+  { path = "/project/index.html"; type = "regular"; include = false; }
   { path = "/project/guide"; type = "directory"; include = false; }
   { path = "/project/README_IMPLEMENTATIONS.md"; type = "regular"; include = false; }
   { path = "/project/PLAN.md"; type = "regular"; include = false; }

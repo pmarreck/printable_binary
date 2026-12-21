@@ -1,588 +1,466 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PrintableBinary Encoder/Decoder</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      padding: 2rem;
-      color: #333;
-    }
-
-    .container {
-      max-width: 1200px;
-      width: 100%;
-      margin: 0 auto;
-      background: white;
-      border-radius: 16px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      flex: 1;
-    }
-
-    header {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white;
-      padding: 2rem 2rem 0;
-      text-align: center;
-    }
-
-    h1 { font-size: 2.5rem; font-weight: 700; margin-bottom: 0.5rem; }
-    .subtitle { font-size: 1.1rem; opacity: 0.9; margin-bottom: 1.5rem; }
-
-    /* Mode tabs */
-    .tabs { display: flex; gap: 0.5rem; justify-content: center; }
-    .tab {
-      background: rgba(255, 255, 255, 0.15);
-      color: white;
-      border: none;
-      padding: 0.85rem 2.5rem;
-      border-radius: 10px 10px 0 0;
-      font-size: 1.05rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: background 0.2s ease;
-    }
-    .tab:hover { background: rgba(255, 255, 255, 0.28); }
-    .tab.active { background: white; color: #764ba2; }
-
-    main { padding: 2rem; flex: 1; display: flex; flex-direction: column; gap: 1.5rem; }
-
-    .panel { display: flex; flex-direction: column; gap: 1.5rem; flex: 1; }
-    .panel[hidden] { display: none; }
-
-    .dropzone {
-      border: 3px dashed #667eea;
-      border-radius: 12px;
-      padding: 2.5rem;
-      text-align: center;
-      background: #f8f9ff;
-      cursor: pointer;
-      transition: all 0.3s ease;
-      position: relative;
-    }
-    .dropzone:hover { border-color: #764ba2; background: #f0f2ff; transform: translateY(-2px); }
-    .dropzone.dragover { border-color: #764ba2; background: #e8ebff; transform: scale(1.02); }
-    .dropzone-icon { font-size: 3.5rem; margin-bottom: 0.75rem; }
-    .dropzone-text { font-size: 1.15rem; color: #667eea; font-weight: 600; margin-bottom: 0.5rem; }
-    .dropzone-subtext { font-size: 0.9rem; color: #666; }
-
-    .file-info { margin-top: 1rem; padding: 1rem; background: #e8f4f8; border-radius: 8px; display: none; }
-    .file-info.visible { display: block; }
-    .file-name { font-weight: 600; color: #333; margin-bottom: 0.5rem; }
-    .file-size { font-size: 0.9rem; color: #666; }
-
-    .progress-bar { width: 100%; height: 4px; background: #e0e0e0; border-radius: 2px; margin-top: 0.5rem; overflow: hidden; display: none; }
-    .progress-bar.visible { display: block; }
-    .progress-fill { height: 100%; background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); width: 0%; transition: width 0.3s ease; }
-
-    /* Encode output-format chooser */
-    .format-option { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem 1.25rem; background: #f8f9ff; border: 1px solid #e0e3ff; border-radius: 10px; }
-    .format-option > .fo-title { font-weight: 600; color: #333; font-size: 0.95rem; margin-bottom: 0.25rem; }
-    .format-option label { display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; font-size: 0.95rem; }
-    .format-option label .fo-note { color: #666; font-size: 0.85rem; }
-    .format-option input[type="radio"] { margin-top: 0.2rem; }
-
-    .or-sep { display: flex; align-items: center; gap: 1rem; color: #999; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    .or-sep::before, .or-sep::after { content: ''; flex: 1; height: 1px; background: #e0e0e0; }
-
-    /* Decode metadata panel */
-    .meta-panel { padding: 1rem 1.25rem; background: #f0fff4; border: 1px solid #b7f0c9; border-radius: 10px; display: none; }
-    .meta-panel.visible { display: block; }
-    .meta-panel.raw { background: #f5f7ff; border-color: #d8def5; }
-    .meta-panel .mp-title { font-weight: 700; color: #2f7d4f; margin-bottom: 0.5rem; }
-    .meta-panel.raw .mp-title { color: #5566aa; }
-    .meta-panel .mp-row { font-size: 0.9rem; color: #444; line-height: 1.6; }
-    .meta-panel .mp-key { display: inline-block; min-width: 90px; color: #888; }
-    .meta-panel .mp-ok { color: #2f7d4f; font-weight: 700; }
-
-    .output-section { flex: 1; display: flex; flex-direction: column; }
-    .output-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
-    .output-label { font-size: 1.1rem; font-weight: 600; color: #333; }
-    .stats { font-size: 0.9rem; color: #666; }
-    .button-group { display: flex; gap: 0.5rem; }
-
-    button {
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white; border: none; padding: 0.5rem 1rem;
-      border-radius: 8px; font-size: 0.9rem; font-weight: 600;
-      cursor: pointer; transition: all 0.3s ease;
-    }
-    button:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4); }
-    button:active { transform: translateY(0); }
-    button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
-
-    textarea {
-      width: 100%; flex: 1; min-height: 220px; padding: 1rem;
-      border: 2px solid #e0e0e0; border-radius: 12px;
-      font-family: 'Courier New', Courier, monospace; font-size: 0.9rem;
-      resize: vertical; transition: border-color 0.3s ease;
-    }
-    textarea:focus { outline: none; border-color: #667eea; }
-    #decodeInput { min-height: 160px; }
-
-    .error-message { background: #fee; color: #c33; padding: 1rem; border-radius: 8px; margin-top: 1rem; display: none; }
-    .error-message.visible { display: block; }
-
-    footer { padding: 1.5rem 2rem; background: #f8f9fa; text-align: center; color: #666; font-size: 0.9rem; }
-    footer a { color: #667eea; text-decoration: none; font-weight: 600; }
-    footer a:hover { text-decoration: underline; }
-
-    @media (max-width: 768px) {
-      body { padding: 1rem; }
-      h1 { font-size: 2rem; }
-      .tab { padding: 0.7rem 1.4rem; font-size: 0.95rem; }
-      .dropzone { padding: 2rem 1rem; }
-      .dropzone-icon { font-size: 3rem; }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PrintableBinary · Local file converter</title>
+<meta name="description" content="Convert files to reversible UTF-8 or restore encoded bytes locally.">
+<link rel="icon" href="guide/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="guide/icon.png">
+<link rel="canonical" href="https://pmarreck.github.io/printable_binary/">
+<meta property="og:url" content="https://pmarreck.github.io/printable_binary/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="PrintableBinary file converter">
+<meta property="og:description" content="Encode and restore files in your browser.">
+<meta property="og:image" content="https://pmarreck.github.io/printable_binary/guide/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Seven binary bytes and their printable glyphs">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="PrintableBinary file converter">
+<meta name="twitter:description" content="Encode and restore files in your browser.">
+<meta name="twitter:image" content="https://pmarreck.github.io/printable_binary/guide/preview.png">
+<meta name="twitter:image:alt" content="Seven binary bytes and their printable glyphs">
+<script type="application/json" id="frontmatter">{"schema":1,"kind":"converter","title":"PrintableBinary","sources":["README.md","character_map.txt"],"runtime":"Elm + JavaScript"}</script>
+<style>*{box-sizing:border-box}
+:root{--paper:#f7f6f0;--ink:#102e43;--teal:#006c60;--lime:#cff981;--line:#ced7d2;--mono:"Berkeley Mono",ui-monospace,monospace}
+body{background:var(--paper);color:var(--ink);margin:auto;max-width:3060px;padding:0 4vw;font:17px/1.5 system-ui,sans-serif}
+p,small{max-width:74ch}
+[hidden]{display:none!important}
+a{color:var(--teal);text-underline-offset:4px}
+.line,header,nav,footer,.brand,.samples{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer{padding:20px 0;border-bottom:1px solid var(--line);font:14px var(--mono)}
+nav{gap:22px}header a{text-decoration:none;color:inherit}header a:hover{text-decoration:underline}
+.brand{font-weight:bold}#logo{display:grid;place-items:center;background:var(--ink);color:var(--lime);border-radius:24%;width:34px;height:34px;font:bold 26px var(--mono)}
+.hero,form,.notes,.choices{display:grid;grid-template-columns:1fr 1fr;gap:4vw;align-items:center}
+.hero{margin:38px 0 30px;grid-template-columns:1fr 1.1fr;gap:3vw}
+.hero>*,form>*,.notes>*,.choices>*{min-width:0}
+h1,h2,h3,p,pre{margin:0}
+h1{font-size:clamp(42px,5.3vw,70px);letter-spacing:-.073em;line-height:1.1;margin:10px 0 14px}
+h1 span{color:var(--teal);font-weight:450}
+.kicker,.line,small{font:600 13px/1.5 var(--mono);color:var(--teal)}
+.kicker{text-transform:uppercase;letter-spacing:.1em}
+.console,.shell{background:#193549;color:white;border-radius:14px;padding:20px}
+.console .line,.shell .line{color:#bed4de}
+.lights{color:var(--lime);letter-spacing:2px}
+pre,code{font-family:var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+pre{font-size:14px;line-height:1.7}
+.console pre{margin-top:18px;color:#fff;font-size:clamp(13px,1.18vw,16px)}
+#lab{background:white;border:1px solid var(--line);padding:clamp(16px,2.6vw,34px);border-radius:20px;box-shadow:0 10px 30px #14334109}
+h2{font:700 30px/1.15 system-ui,sans-serif;letter-spacing:-.04em;color:var(--ink)}
+#status{background:#e0f5e8;padding:6px 12px;border-radius:6px}
+.strip{display:flex;overflow:auto;gap:6px;margin:20px 0 24px;scrollbar-width:thin}
+.strip:empty{display:none}
+.cell{flex:1 0 56px;display:grid;text-align:center;border-radius:9px;background:#e2f2f0;color:#005749;padding:10px 0;font:600 14px var(--mono)}
+.cell strong{font:32px/1.4 var(--mono);color:var(--ink)}
+.cell i{font:12px var(--mono)}
+.cell[data-kind="control"]{background:#ffebcc;color:#884116}
+.cell[data-kind="high"]{background:#ebe6ff;color:#654394}
+form{align-items:stretch;gap:3vw}
+.result,.inputs{display:flex;flex-direction:column;gap:9px}
+.result{border-left:1px solid var(--line);padding-left:3vw}
+.line{min-height:30px}
+input,textarea,select,button{font:16px/1.4 var(--mono);color:var(--ink);border:1px solid #8fa5ad;border-radius:7px;background:white;padding:8px 10px}
+input,textarea,select{display:block;width:100%;min-width:0}
+textarea{resize:vertical;min-height:76px}
+#wire{font-size:22px;line-height:1.25;background:#f1f6f4;border-color:var(--line)}
+#decoded,#commands{padding:10px 12px;background:var(--paper);border-radius:7px;max-height:140px;overflow:auto}
+#commands{font-size:13px;flex:1}
+small,label{font:14px/1.5 system-ui,sans-serif;color:#425969}
+.line label{font:inherit;color:inherit}
+a,button:enabled,summary,summary::marker,select:enabled,label:has(input:not(:disabled),select),input:is([type=radio],[type=checkbox],[type=file]),input::file-selector-button{cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.5}
+button:enabled:hover,summary:hover,summary:focus-visible,details[open]>summary,.dropzone:hover,.dropzone:focus-within,.tabs a:hover,.settings label:hover{background:#e3f3ed}
+summary{padding:10px}
+details[open]>summary{color:var(--teal)}
+details pre,#diagnostics{max-height:22em;overflow:auto}
+details pre{max-width:90ch}
+#diagnostics{font-size:13px}
+#diagnostics:empty{display:none}
+.file-grid{display:grid;grid-template-columns:1fr 1.25fr;gap:3vw;padding:24px;background:white;border-radius:14px;margin:12px 0 28px}
+.file-grid>*,.file-grid label,.shell{min-width:0;overflow-wrap:anywhere}
+.settings,.formats,.dropzone{display:grid;gap:8px}
+.dropzone{padding:18px;border-radius:10px;border:2px dashed var(--teal)}
+pb-file[dragging] .dropzone{background:#e3f3ed;border-style:solid}
+input:is([type=radio],[type=checkbox]){display:inline;width:auto;accent-color:var(--teal);margin-right:9px}
+.tabs a{display:block;text-decoration:none;padding:10px 24px;border-radius:6px}
+.tabs a[aria-current=page]{background:var(--ink);color:white}
+.file-grid textarea{flex:1}
+.file-grid [role=status]{max-width:75ch}
+#reset{border:0;font-size:14px;text-decoration:underline;padding:4px 6px}
+.samples{justify-content:start;gap:6px}
+.samples button{font-size:13px;border-color:var(--line)}
+.choices{grid-template-columns:1.6fr 1fr;gap:10px}
+.choices input,.choices select{margin-top:4px;height:43px}
+input:disabled{opacity:.55}
+#run{background:var(--ink);color:white;font-weight:bold;padding:12px}
+#run span{color:var(--lime)}#run:hover{background:var(--teal)}
+#feedback:not(:empty){color:#a33a22;font-weight:bold;margin-top:14px}
+.shell{background:#193549;margin-top:22px}
+.shell p{font-size:14px;margin:5px 0 14px;color:#d1e4ed}
+#tty{position:relative;display:block;min-height:144px;overflow:hidden}
+#tty,#tty *{caret-color:transparent!important}
+#tty:focus-within{box-shadow:0 2px var(--lime)}
+:focus-visible{outline:3px solid #df7412;outline-offset:3px}
+#modes{padding:44px 0 24px}
+#modes h2{margin:12px 0 24px}
+.notes{grid-template-columns:repeat(3,1fr);align-items:start;gap:28px;margin-bottom:32px}
+h3{font-size:19px}
+article p,details p{margin:8px 0 12px}
+details{border-top:1px solid var(--line);padding:14px 0}
+summary{font-weight:bold}
+footer{border-top:1px solid var(--line);padding-bottom:36px}
+@media(min-width:1800px){
+ #live{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px 2vw}
+ #live>:not(.shell){grid-column:1}
+ .shell{grid-column:2;grid-row:1/6;align-self:start;margin:0}
+ #tty{min-height:250px}
+ #files:has([aria-current=page]) .file-grid{grid-template-columns:minmax(480px,1fr) 2fr}
+ .file-grid textarea{min-height:28em}
+ .console pre{font-size:19px}
+ .cell{flex-grow:0;flex-basis:82px}
+}
+@media(max-width:880px){
+ .hero,form,.notes,.file-grid{grid-template-columns:minmax(0,1fr);gap:20px}
+ .file-grid{padding:16px}
+ .hero{margin:24px 0}.hero h1{font-size:clamp(36px,9.6vw,58px)}
+ .result{border:0;padding:0}
+ nav{gap:14px;font-size:13px}
+ .choices{grid-template-columns:1fr}
+ .cell{flex-basis:48px}
+ .console,.shell{padding:14px}
+ #status{font-size:12px}
+ body{font-size:16px}
+}
+</style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>PrintableBinary Encoder/Decoder</h1>
-      <p class="subtitle">Encode binary files into human-readable UTF-8 text — and decode them back</p>
-      <div class="tabs" role="tablist">
-        <button class="tab active" id="tabEncode" data-mode="encode" role="tab">▶ Encode</button>
-        <button class="tab" id="tabDecode" data-mode="decode" role="tab">Decode ▶</button>
-      </div>
-    </header>
+<header><a class="brand" href="./"><b id="logo">¶</b> PrintableBinary</a><nav><a href="README.html#lab">Byte lab</a><a href="https://github.com/pmarreck/printable_binary/blob/yolo/README.md">Documentation ↗</a></nav></header>
+<main>
+<div class="hero"><div><span class="kicker">Local converter</span><h1>Files <span>↔ UTF-8</span></h1>
+<p>Encode files without uploading them. Decode a saved file or paste its printable text to recover the bytes.</p></div>
+<div class="console"><pre>$ printf 'Hi\000"\134\377\n' | printable-binary
+Hi·ˮ⧷Ż¶
+$ printf '%s' 'Hi·ˮ⧷Ż¶' | printable-binary -d --strict | od -An -tx1
+ 48 69 00 22 5c ff 0a</pre></div></div>
+<div id="work"><div id="fallback">The converter needs JavaScript and Web Workers. With the CLI, use <code>printable-binary &lt; input &gt; file.pbt</code> and <code>printable-binary -d &lt; file.pbt &gt; restored</code>.</div></div>
+<details><summary>Runtime and licenses</summary><pre>MIT License
 
-    <main>
-      <!-- ============================ ENCODE ============================ -->
-      <section class="panel" id="encodePanel" role="tabpanel">
-        <div class="dropzone" id="encodeDropzone">
-          <input type="file" id="fileInput" style="display: none;" accept="*/*">
-          <div class="dropzone-icon">📁</div>
-          <div class="dropzone-text">Drop a file here or click to browse</div>
-          <div class="dropzone-subtext">Supports files up to 2GB</div>
-          <div class="file-info" id="fileInfo">
-            <div class="file-name" id="fileName"></div>
-            <div class="file-size" id="fileSize"></div>
-            <div class="progress-bar" id="progressBar">
-              <div class="progress-fill" id="progressFill"></div>
-            </div>
-          </div>
-        </div>
+Copyright (c) 2025 Peter Marreck
 
-        <div class="format-option">
-          <span class="fo-title">Output format</span>
-          <label>
-            <input type="radio" name="encfmt" value="text" checked>
-            <span>Bytewise (<code>.pbt</code>)<br><span class="fo-note">One glyph per byte, no tag.</span></span>
-          </label>
-          <label>
-            <input type="radio" name="encfmt" value="textual">
-            <span>Textual v1<br><span class="fo-note">Keep readable Unicode and spaces. Add a mode tag.</span></span>
-          </label>
-          <label>
-            <input type="radio" name="encfmt" value="payload">
-            <span>Untagged textual v1<br><span class="fo-note">Choose this mode explicitly when decoding.</span></span>
-          </label>
-          <label>
-            <input type="radio" name="encfmt" value="container">
-            <span><code>.pbf.json</code> container<br><span class="fo-note">Keeps the filename, modified date &amp; a self-check (CRC-32) so Decode can restore the original file exactly.</span></span>
-          </label>
-          <label><input type="checkbox" id="rawInput"> Allow literal leading tags in tagged textual input</label>
-          <label>Keep these printable ASCII characters literal
-            <input type="text" id="encodePreserve" autocomplete="off" spellcheck="false">
-          </label>
-          <span class="fo-note">Bytewise or untagged textual only. Use the same characters when decoding.</span>
-        </div>
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-        <div class="output-section">
-          <div class="output-header">
-            <div>
-              <span class="output-label">Encoded Output</span>
-              <span class="stats" id="encStats"></span>
-            </div>
-            <div class="button-group">
-              <button id="encCopyBtn" disabled>Copy to Clipboard</button>
-              <button id="encDownloadBtn" disabled>Download</button>
-              <button id="encClearBtn" disabled>Clear</button>
-            </div>
-          </div>
-          <textarea id="encOutput" placeholder="Encoded output will appear here…" readonly></textarea>
-        </div>
-      </section>
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-      <!-- ============================ DECODE ============================ -->
-      <section class="panel" id="decodePanel" role="tabpanel" hidden>
-        <div class="format-option">
-          <label>Input format
-            <select id="decodeMode">
-              <option value="auto">Auto (tag, container or legacy bytewise)</option>
-              <option value="bytewise">Untagged bytewise</option>
-              <option value="textual">Tagged textual v1</option>
-              <option value="payload">Untagged textual v1</option>
-            </select>
-          </label>
-          <label><input type="checkbox" id="strictDecode"> Strict: reject invalid input instead of recovering</label>
-          <label>Literal ASCII characters chosen on encode
-            <input type="text" id="decodePreserve" autocomplete="off" spellcheck="false">
-          </label>
-          <span class="fo-note">Select untagged bytewise or untagged textual to use this setting.</span>
-        </div>
-        <textarea id="decodeInput" placeholder="Paste printable-binary text, or a whole .pbf.json container ({&quot;format&quot;:&quot;printable-binary-file&quot;,…}) here…"></textarea>
-        <div class="or-sep">or drop a file</div>
-        <div class="dropzone" id="decodeDropzone">
-          <input type="file" id="decodeFileInput" style="display: none;" accept="*/*">
-          <div class="dropzone-icon">📥</div>
-          <div class="dropzone-text">Drop a .pbt or .pbf.json file here or click to browse</div>
-          <div class="dropzone-subtext">Files are decoded from their original bytes. Editing the preview uses the edited text instead.</div>
-        </div>
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
-        <div class="button-group">
-          <button id="decodeBtn" disabled>Decode ▸</button>
-          <button id="decDownloadBtn" disabled>Download</button>
-          <button id="decClearBtn" disabled>Clear</button>
-        </div>
+Copyright 2017-present Evan Czaplicki
 
-        <div class="meta-panel" id="metaPanel"></div>
-        <div class="stats" id="decStats"></div>
-      </section>
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
 
-      <div class="error-message" id="errorMessage"></div>
-    </main>
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
 
-    <footer>
-      <p>
-        Part of the <a href="https://github.com/pmarreck/printable_binary" target="_blank">PrintableBinary</a> project
-        | <a href="https://github.com/pmarreck/printable_binary/blob/yolo/README.md" target="_blank">Documentation</a>
-      </p>
-    </footer>
-  </div>
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
 
-  <script type="module">
-    import PrintableBinary from './printable_binary.js';
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
-    let encoder = null;
-    let sourceFile = null, wire = null;
-    let encoding = 0, reading = 0;
-    let mode = 'encode';
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-    const $ = (id) => document.getElementById(id);
-    // shared
-    const errorMessage = $('errorMessage');
-    const tabEncode = $('tabEncode'), tabDecode = $('tabDecode');
-    const encodePanel = $('encodePanel'), decodePanel = $('decodePanel');
-    // encode
-    const encodeDropzone = $('encodeDropzone'), fileInput = $('fileInput');
-    const fileInfo = $('fileInfo'), fileName = $('fileName'), fileSize = $('fileSize');
-    const progressBar = $('progressBar'), progressFill = $('progressFill');
-    const encOutput = $('encOutput'), encStats = $('encStats');
-    const encCopyBtn = $('encCopyBtn'), encDownloadBtn = $('encDownloadBtn'), encClearBtn = $('encClearBtn');
-    // decode
-    const decodeInput = $('decodeInput'), decodeDropzone = $('decodeDropzone'), decodeFileInput = $('decodeFileInput');
-    const decodeBtn = $('decodeBtn'), decDownloadBtn = $('decDownloadBtn'), decClearBtn = $('decClearBtn');
-    const metaPanel = $('metaPanel'), decStats = $('decStats');
+Copyright 2014-present Evan Czaplicki
 
-    const MAX_FILE_SIZE = 2 * 1024 * 1024 * 1024; // 2GB
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
 
-    async function loadCharacterMap() {
-      const response = await fetch('./character_map.txt', { cache: 'no-store' });
-      if (!response.ok) throw new Error(`Failed to load character_map.txt (${response.status} ${response.statusText})`);
-      return PrintableBinary.parseMap(await response.text());
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Copyright (c) 2014-present, Evan Czaplicki
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+
+    * Neither the name of Evan Czaplicki nor the names of other
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Copyright 2014-present Evan Czaplicki
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Copyright (c) 2018-present, Evan Czaplicki
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+
+    * Neither the name of Evan Czaplicki nor the names of other
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Copyright (c) 2016, Evan Czaplicki
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the {organization} nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Copyright (c) 2016-present, Evan Czaplicki
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+
+    * Neither the name of Evan Czaplicki nor the names of other
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+</pre></details>
+</main>
+<footer><a href="README.html#modes">Formats and integrity</a><a href="https://github.com/pmarreck/printable_binary">GitHub ↗</a><span><a href="https://usgraphics.com/products/berkeley-mono">Berkeley Mono</a> by U.S. Graphics Company</span></footer>
+<script type="application/json" id="map">["·","¯","«","»","ϟ","¿","¡","ª","⌫","⇥","¶","↧","§","⏎","ȯ","ʘ","Ɣ","¹","²","º","³","µ","ɨ","⏹","©","¦","Ƶ","⎋","Ξ","ǁ","ǀ","¬","␣","ǃ","ˮ","♯","Ꞩ","‰","⅋","ʼ","❨","❩","⁎","⨦","٫","˗",".","⁄","0","1","2","3","4","5","6","7","8","9","꞉",";","˂","꞊","˃","Ɂ","@","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","⟦","⧷","⟧","^","_","ˋ","a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s","t","u","v","w","x","y","z","❴","∣","❵","˜","⌦","ă","Ă","Ǎ","ǟ","Ǟ","ȧ","Ȧ","ǡ","ƀ","Ƀ","Ɓ","ƃ","Ƃ","ć","Ć","ĉ","Ĉ","č","Č","ċ","Ċ","ď","Ď","Đ","ȸ","Ɗ","ƌ","Ƌ","ȡ","ĕ","Ĕ","Ě","ė","ȩ","Ȩ","ƒ","Ƒ","ǵ","Ǵ","ğ","Ğ","ǧ","Ǧ","ḡ","Ḡ","ĥ","Ĥ","ȟ","Ȟ","ƕ","Ƕ","ĭ","Ĭ","Ǐ","İ","ȉ","ȋ","ĵ","Ĵ","ǰ","ǩ","Ǩ","ķ","Ķ","ƙ","Ƙ","ĺ","Ĺ","ľ","Ľ","ƚ","Ƚ","Ń","ǹ","Ň","ņ","Ņ","ȵ","ŏ","Ŏ","Ǒ","ȫ","Ȫ","ȱ","ƥ","Ƥ","ȹ","ɋ","ŕ","Ŕ","ř","Ř","ŗ","Ŗ","ś","Ś","š","Š","ş","Ş","ť","Ť","ţ","Ţ","ț","Ț","ŭ","Ŭ","Ǔ","ű","ȕ","Ʉ","Ṿ","Ʋ","ŵ","Ŵ","ŷ","Ŷ","Ÿ","ȳ","ƴ","Ƴ","ź","Ź","ž","Ž","ż","Ż"]</script>
+<script type="text/plain" id="job">var U=new TextEncoder,C=U.encode("\uF000\u03C1\u03A4"),Y=U.encode("\uF000\u03C1\u0392"),M=U.encode("\uF000/\u03C1\u03A4"),z=U.encode("\uF000/\u03C1\u0392"),O="\uF000\u03C1\u03A41_",G="\uF000\u03C1\u03921_";function _(a,e,t){return t.every((r,n)=>a[e+n]===r)}function J(a,e){let t=0,r=a.length;if(!e.decodeAuto&&!e.textual)return{textual:!1,start:t,end:r};if(e.untagged)return{textual:!0,start:t,end:r};let n=_(a,0,C);if(!n&&!_(a,0,Y)){if(e.textual)throw new Error("MissingTag");return{textual:!1,start:t,end:r}}let o=a[C.length],s=a[C.length+1];if(o===95)t=C.length+1;else if(o===49&&s===95)t=C.length+2;else throw o>=48&&o<=57&&(o!==49||s>=48&&s<=57)?new Error("UnsupportedVersion"):new Error("MalformedTag");if(e.textual&&!n)throw new Error("MismatchedTag");if(_(a,r-M.length,n?z:M))throw new Error("MismatchedTag");return _(a,r-M.length,n?M:z)&&(r-=M.length),{textual:n,start:t,end:r}}var K=new Set;for(let[a,e=a]of[[0,31],[127,160],[173],[1536,1541],[1564],[1757],[1807],[2192,2193],[2274],[5760],[6158],[8192,8203],[8206,8207],[8232,8239],[8287,8292],[8294,8303],[12288],[65279],[65529,65531],[69821],[69837],[78896,78911],[113824,113827],[119155,119162],[917505],[917536,917631]])for(let t=a;t<=e;++t)K.add(t);function S(a){return a>=194&&a<=223?2:a>=224&&a<=239?3:a>=240&&a<=244?4:1}function P(a,e){let t=a[e];if(t<128)return t;let r=S(t);if(r===1||e+r>a.length)return-1;let n=t&127>>r;for(let o=1;o<r;o++){let s=a[e+o];if((s&192)!==128)return-1;n=n<<6|s&63}return r===3&&n<2048||r===4&&n<65536||n>=55296&&n<=57343||n>1114111?-1:n}function N(a,e){let t=a.decodeMap.get(e);return t!==void 0&&t!==32}function q(a,e,t,r){if(r<128)return r===32?" ":a.encodeMap.get(e[t]);if(K.has(r)){let o=t+S(e[t]),s="";for(let i=t;i<o;i++)s+=a.encodeMap.get(e[i]);return s}let n=String.fromCodePoint(r);return n==="\uF000"||N(a,n)?"\uF000"+n:n}function j(a){return _(a,0,C)||_(a,0,Y)}function V(a,e,t){if(t.guard&&!t.untagged&&j(e))throw new Error("Input starts with a reserved tag; use --raw-input to encode literal bytes");let r=[t.untagged?"":O],n=[];for(let o=0;o<e.length;){let s=P(e,o);n.push(q(a,e,o,s)),o+=s<128?1:S(e[o]),n.length===65536&&(r.push(n.join("")),n.length=0)}return r.push(n.join("")),r.join("")}function W(a,e,t){let r=P(e,t);if(r<0)return{bytes:e.subarray(t,t+1),consumed:1};let n=String.fromCodePoint(r),o=S(e[t]);if(n==="\uF000"&&t+o<e.length){let i=t+o,c=P(e,i);if(c===61440||c>=128&&N(a,String.fromCodePoint(c))){let l=i+S(e[i]);return{bytes:e.subarray(i,l),consumed:l-t}}}return{bytes:N(a,n)?Uint8Array.of(a.decodeMap.get(n)):e.subarray(t,t+o),consumed:o}}function Q(a,e,t){let{bytes:r,consumed:n}=W(a,e,t),o=S(r[0]);if(r.length===1&&o>1){let i=new Uint8Array(o);i[0]=r[0];let c=n,l=1;for(;l<o&&t+c<e.length;){let f=W(a,e,t+c);if(f.bytes.length!==1||(f.bytes[0]&192)!==128)break;i[l++]=f.bytes[0],c+=f.consumed}l===o&&P(i,0)>=0&&(r=i,n=c)}let s=U.encode(q(a,r,0,P(r,0)));return{bytes:r,consumed:n,valid:s.length===n&&_(e,t,s)}}function b(a="",e={}){if(typeof a!="string"||/[^\x20-\x7e]/.test(a))throw new Error("--preserve requires printable ASCII (0x20 through 0x7e)");if(a==="")return a;if(e.container||e.hexlike||e.decodeAuto||e.textual&&!e.untagged||e.untagged&&!e.textual)throw new Error("--preserve requires bytewise or untagged textual input; incompatible with tags, auto, container and hexlike");if(e.stripWhitespace&&a.includes(" "))throw new Error("--preserve with a space is incompatible with --strip-whitespace");return a}var ee=!1,te=typeof Deno<"u"&&typeof Deno.readTextFileSync=="function",A=new TextEncoder;function F(a){for(let e=0;e<a.length;e++){let t=a.charCodeAt(e);if(t>=55296&&t<=56319){let r=a.charCodeAt(++e);if(!(r>=56320&&r<=57343))throw new Error("Unpaired UTF-16 surrogate in input")}else if(t>=56320&&t<=57343)throw new Error("Unpaired UTF-16 surrogate in input")}return A.encode(a)}var re=["NUL","SOH","STX","ETX","EOT","ENQ","ACK","BEL","BS","TAB","LF","VT","FF","CR","SO","SI","DLE","DC1","DC2","DC3","DC4","NAK","SYN","ETB","CAN","EM","SUB","ESC","FS","GS","RS","US"];function ne(a){if(a<=31)return re[a];if(a===32)return"SPACE";if(a===127)return"DEL";if(a>=33&&a<=126){let e=String.fromCharCode(a);return`'${e==="\\"||e==="'"?"\\"+e:e}'`}return`0x${a.toString(16).toUpperCase().padStart(2,"0")}`}function $(a){if(typeof a!="string")throw new Error("Character map must be provided as text");let e=[];for(let t of a.split(`
+`))t.endsWith("\r")&&(t=t.slice(0,-1)),!(t.length===0||t.startsWith("##"))&&e.push(t.split(/[ \t]/)[0]);if(e.length!==256)throw new Error(`Character map requires 256 glyph lines, found ${e.length}`);return e}function oe(a){/[\n\r] {2,}/.test(a)&&console.warn("Warning: spaces after newline are treated as data in --spaces mode")}var k=null;if(ee){let{readFileSync:a}=await import("node:fs"),{fileURLToPath:e}=await import("node:url"),{dirname:t,join:r}=await import("node:path"),n=t(e(import.meta.url)),o=[];(void 0).env.PRINTABLE_BINARY_MAP&&o.push((void 0).env.PRINTABLE_BINARY_MAP),o.push(r(n,"character_map.txt")),o.push(r(n,"..","character_map.txt")),o.push(r(n,"..","bin","character_map.txt")),o.push(r(n,"..","docs","character_map.txt")),o.push(r((void 0).cwd(),"character_map.txt"));let s;for(let i of o)try{let c=a(i,"utf8");k=$(c);break}catch(c){s=c}if(!k)throw new Error(`PrintableBinary: Unable to load character_map.txt. Set PRINTABLE_BINARY_MAP or place the map alongside printable_binary.js. Last error: ${s?.message??"none"}`)}else if(te){let a=new URL("./",import.meta.url),e=[];Deno.env?.get("PRINTABLE_BINARY_MAP")&&e.push(Deno.env.get("PRINTABLE_BINARY_MAP")),e.push(new URL("character_map.txt",a).pathname),e.push(new URL("../character_map.txt",a).pathname),e.push(new URL("../bin/character_map.txt",a).pathname),e.push(new URL("../docs/character_map.txt",a).pathname),e.push(`${Deno.cwd()}/character_map.txt`);let t;for(let r of e)try{let n=Deno.readTextFileSync(r);k=$(n);break}catch(n){t=n}if(!k)throw new Error(`PrintableBinary: Unable to load character_map.txt. Set PRINTABLE_BINARY_MAP or place the map alongside printable_binary.js. Last error: ${t?.message??"none"}`)}var B=class a{static textualTag=O;static bytewiseTag=G;hasLeadingTag(e){return j(e)}constructor(e={}){this.encodeMap=new Map,this.decodeMap=new Map;let t=e.map||k;if(!t)throw new Error("PrintableBinary: character map not provided. Supply { map: [...] } when constructing in non-Node environments.");this.buildMaps(t)}static parseMap(e){return $(e)}_active(e){let t=b(e.preserve,e);if(!t)return this;let r=Array.from(this.encodeMap.values());for(let n of t)r[n.charCodeAt(0)]=n;return new a({map:r})}buildMaps(e){if(!Array.isArray(e)||e.length<256)throw new Error("PrintableBinary: character map must be an array of 256 entries");this.decodeTrie={children:new Map};for(let t=0;t<256;t++){let r=e[t];if(typeof r!="string"||r.length===0)throw new Error(`PrintableBinary: invalid character mapping at index ${t}`);this.encodeMap.set(t,r),this.decodeMap.set(r,t);let n=this.decodeTrie;for(let o of F(r))n.children.has(o)||n.children.set(o,{children:new Map}),n=n.children.get(o);n.value=t}}encode(e,t={}){if(e instanceof ArrayBuffer&&(e=new Uint8Array(e)),!(e instanceof Uint8Array))throw new Error("Input must be a Uint8Array or ArrayBuffer");let r=this._active(t);if(t.textual)return V(r,e,t);let n=65536,o=[],s=[],i=t.spaces===!0,c=t.tabs===!0,l=t.crlf===!0;for(let h=0;h<e.length;h++){let d=e[h],u;i&&d===32?u=" ":c&&d===9?u="	":l&&(d===10||d===13)?u=String.fromCharCode(d):u=r.encodeMap.get(d),u!==void 0&&(s.push(u),s.length>=n&&(o.push(s.join("")),s=[]))}s.length>0&&o.push(s.join(""));let f=o.join("");return t.format&&(f=this.formatOutput(f,t.format,t)),f}getMappings(){let e=[];for(let t=0;t<256;t++){let r=this.encodeMap.get(t)??"";e.push({byte:t,hex:`0x${t.toString(16).toUpperCase().padStart(2,"0")}`,dec:t,ascii:ne(t),mapping:r})}return e}formatOutput(e,t,r={}){let n=t.match(/^(\d+)x(\d+)$/);if(!n)throw new Error(`Invalid format specification: ${t}. Expected format like "8x10"`);let o=parseInt(n[1],10),s=parseInt(n[2],10),i=Array.from(e),c=r.spaces||r.preserve?.includes(" ")?"	":" ";if(s===1){let d=[];for(let u=0;u<i.length;u+=o)d.push(i.slice(u,u+o).join(""));return d.join(`
+`)}let l=[],f=0,h=0;for(let d=0;d<i.length;d++)l.push(i[d]),f++,f===o&&(h++,f=0,d<i.length-1?h===s?(l.push(`
+`),h=0):l.push(c):h===s&&(h=0));return l.join("")}decodeStrict(e,t={}){return this.decodeReport(e,t,r=>{throw new Error("Invalid encoded input at byte "+r.input_offset)}).bytes}decode(e,t={}){return this.decodeReport(e,t).bytes}decodeReport(e,t={},r=()=>{}){if(typeof r!="function")throw new Error("Diagnostic callback must be a function");let n=this._decodeEvents(e,t);try{for(;;){let o=n.next();if(o.done)return o.value;r(o.value)}}finally{n.return()}}async decodeReportAsync(e,t={},r=()=>{}){if(typeof r!="function")throw new Error("Diagnostic callback must be a function");let n=this._decodeEvents(e,t);try{for(;;){let o=n.next();if(o.done)return o.value;await r(o.value)}}finally{n.return()}}*_decodeEvents(e,t){let r=this._active(t);if(typeof e=="string"?(t.spaces&&t.warnOnIndent&&oe(e),e=F(e)):e instanceof ArrayBuffer&&(e=new Uint8Array(e)),!(e instanceof Uint8Array))throw new Error("Input must be a string, Uint8Array or ArrayBuffer");let n=t.inputOffset??0;if(!Number.isSafeInteger(n)||n<0||!Number.isSafeInteger(n+e.length))throw new Error("Input offset must be a nonnegative safe integer");let{textual:o,start:s,end:i}=J(e,t);e=e.subarray(0,i);let c=new Uint8Array(e.length),l={invalid_events:0,invalid_bytes:0},f=s,h=0,d=-1,u=0,w=()=>{if(d<0)return null;let p=f-d,g={type:"error",input_offset:n+d,output_offset:u,input_length:p,output_length:h-u,bytes:e.subarray(d,f)};return l.invalid_events++,l.invalid_bytes+=p,d=-1,g};for(;o&&f<e.length;){let{bytes:p,consumed:g,valid:x}=Q(r,e,f);if(x){let y=w();y&&(yield y)}else d<0&&(d=f,u=h);c.set(p,h),h+=p.length,f+=g}for(;f<e.length;){let p=e[f],g=t.stripWhitespace===!0&&(p===32||p===9||p===13||p===10)&&!(t.spaces&&p===32),x,y=0;if(t.spaces&&p===32)x=32,y=1;else if(!g){let m=r.decodeTrie;for(let E=f;E<e.length&&(m=m.children.get(e[E]),!!m);E++)m.value!==void 0&&(x=m.value,y=E-f+1)}if(g||y){let m=w();m&&(yield m),g?f++:(c[h++]=x,f+=y)}else d<0&&(d=f,u=h),c[h++]=p,f++}let v=w();return v&&(yield v),{bytes:c.subarray(0,h),summary:l}}};var I=class a extends B{static get HEXLIKE_PASSTHROUGH(){if(!a._hexlikePassthrough){let e=new Set;e.add(46);for(let t=48;t<=57;t++)e.add(t);e.add(64);for(let t=65;t<=90;t++)e.add(t);e.add(94),e.add(95);for(let t=97;t<=122;t++)e.add(t);a._hexlikePassthrough=e}return a._hexlikePassthrough}static get OX_PREFIX(){return"\u039F\u03C7"}static get OX_BYTES(){return Buffer.from([206,159,207,135])}static detectHexlike(e){if(typeof e!="string"||e.length===0)return!1;let t=a.OX_PREFIX,r=e.indexOf(t);if(r<0)return!1;let n=e.substring(r+t.length);return/^[0-9A-F]{2}/.test(n)}hexlikeEncode(e,t={}){if(b(t.preserve,{hexlike:!0}),e instanceof ArrayBuffer&&(e=new Uint8Array(e)),!(e instanceof Uint8Array))throw new Error("Input must be a Uint8Array or ArrayBuffer");let r=t.spaces===!0,n=a.HEXLIKE_PASSTHROUGH,o=a.OX_PREFIX,s=[],i=0,c=e.length;for(;i<c;){let l=e[i];if(n.has(l)||r&&l===32){let h=i;for(;i<c;){let d=e[i];if(n.has(d)||r&&d===32)i++;else break}for(let d=h;d<i;d++)s.push(String.fromCharCode(e[d]))}else{let h=[];for(;i<c;){let d=e[i];if(n.has(d)||r&&d===32)break;h.push(d.toString(16).toUpperCase().padStart(2,"0")),i++}s.length>0&&s.push(" "),s.push(o),s.push(h.join("")),i<c&&s.push(" ")}}return s.join("")}hexlikeDecode(e,t={}){if(b(t.preserve,{hexlike:!0}),typeof e!="string")throw new Error("Input must be a string");let r=a.OX_PREFIX,n=r.length,o=[],s=0,i=e.length,c=!1,l=/^[0-9A-Fa-f]$/;for(;s<i;){let f=!1;if(s+n<=i&&e.substring(s,s+n)===r?f=!0:s+1+n<=i&&e[s]===" "&&e.substring(s+1,s+1+n)===r&&(s++,f=!0),f){for(c=!0,s+=n;s+1<i;){let h=e[s],d=e[s+1];if(l.test(h)&&l.test(d))o.push(parseInt(h+d,16)),s+=2;else break}s<i&&e[s]===" "&&s++}else{let h=e.codePointAt(s);if(h!==void 0){let d=String.fromCodePoint(h),w=A.encode(d);for(let v of w)o.push(v);s+=d.length}else s++}}return{data:new Uint8Array(o),foundHex:c}}detectDoubleEncode(e,t=.05){if(typeof e!="string"||e.length===0)return{detected:!1,confidence:0};if(!this._highConfidenceSet){this._highConfidenceSet=new Set;for(let s=0;s<256;s++){let i=this.encodeMap.get(s);(i.length!==1||i.charCodeAt(0)!==s)&&this._highConfidenceSet.add(i)}}let r=0,n=0;for(let s of e)if(n++,this.decodeMap.has(s)){let i=this.decodeMap.get(s),c=this.encodeMap.get(i);this._highConfidenceSet.has(c)&&r++}if(n===0)return{detected:!1,confidence:0};let o=r/n;return{detected:o>=t,confidence:o}}encodeString(e,t={}){if(typeof e!="string")throw new Error("Input must be a string");let r=F(e);return this.encode(r,t)}decodeToString(e,t={}){let r=this.decode(e,t);return new TextDecoder().decode(r)}crc32(e){let t=4294967295;for(let r=0;r<e.length;r++){t^=e[r];for(let n=0;n<8;n++)t=t&1?t>>>1^3988292384:t>>>1}return(t^4294967295)>>>0}crc32hex(e){return this.crc32(e).toString(16).padStart(8,"0")}_canonicalPayload(e,t){return String(e).replace(t?/[\r\n\t]/g:/[\r\n\t ]/g,"")}_parseLenient(e){try{return JSON.parse(e)}catch{return JSON.parse(String(e).replace(/[\r\n\t]/g,""))}}encodeToContainer(e,t={},r={}){if(b(r.preserve,{container:!0}),!(e instanceof Uint8Array))throw new Error("encodeToContainer expects a Uint8Array");let n=r.spaces===!0,o=this.encode(e,{spaces:n}),s=A.encode(this._canonicalPayload(o,n)),i={format:"printable-binary-file",version:1,filename:t.filename??"",byte_length:e.length,crc32:this.crc32hex(e),crc32_encoded:this.crc32hex(s)};for(let c of["modified_ms","created_ms","mode","owner","group","mime"])t[c]!==void 0&&t[c]!==null&&(i[c]=t[c]);return i.data=o,i}decodeFromContainer(e,t={}){b(t.preserve,{container:!0});let r=typeof e=="string"?this._parseLenient(e):e;if(!r||typeof r!="object")throw new Error("Container must be a JSON object or JSON string");if(r.format!=="printable-binary-file")throw new Error("Not a printable-binary-file container (missing/invalid 'format')");if(typeof r.data!="string")throw new Error("Container 'data' must be a string");let n=this._canonicalPayload(r.data,!0),o=!0;if(r.crc32_encoded!==void 0&&r.crc32_encoded!==null){let c=String(r.crc32_encoded).toLowerCase();if(this.crc32hex(A.encode(n))!==c){let l=this._canonicalPayload(r.data,!1);if(this.crc32hex(A.encode(l))===c){let f=this.encodeMap.get(32);f&&n.includes(f)&&console.warn(`Warning: literal spaces in container data were assumed to be ignorable formatting because the space glyph ${f} was also present; stripping them`),n=l,o=!1}else throw new Error(`Container crc32_encoded mismatch (got ${this.crc32hex(A.encode(n))}, expected ${r.crc32_encoded}) \u2014 'data' is corrupted`)}}let s=this.decode(n,{spaces:o});if(r.byte_length!==void 0&&r.byte_length!==null&&s.length!==r.byte_length)throw new Error(`Container byte_length mismatch (decoded ${s.length}, expected ${r.byte_length})`);if(r.crc32!==void 0&&r.crc32!==null){let c=this.crc32hex(s);if(c!==String(r.crc32).toLowerCase())throw new Error(`Container crc32 mismatch (got ${c}, expected ${r.crc32}) \u2014 decoded data is corrupted`)}let i={};for(let c of["filename","modified_ms","created_ms","mode","owner","group","mime"])r[c]!==void 0&&r[c]!==null&&(i[c]=r[c]);return{bytes:s,meta:i}}decodeText(e,{mode:t="auto",strict:r=!1,preserve:n=""}={}){if(!["auto","bytewise","textual","payload"].includes(t))throw new Error("Unknown decode mode");let o="";if(t==="auto"){if(b(n,{decodeAuto:!0}),typeof e=="string")o=e.trim();else if(e instanceof Uint8Array&&e.includes(123))try{o=new TextDecoder("utf-8",{fatal:!0}).decode(e).trim()}catch{}}if(o.startsWith("{")){let l=null;try{l=this._parseLenient(o)}catch{l=null}if(l&&l.format==="printable-binary-file"){let{bytes:f,meta:h}=this.decodeFromContainer(l);return{bytes:f,filename:h.filename||"decoded.bin",meta:h,kind:"container"}}}let s={decodeAuto:t==="auto",textual:t==="textual"||t==="payload",untagged:t==="payload",preserve:n},{bytes:i,summary:c}=this.decodeReport(e,s);if(r&&c.invalid_events)throw new Error("Invalid encoded input: "+c.invalid_events+" events, "+c.invalid_bytes+" bytes");return{bytes:i,summary:c,filename:"decoded.bin",meta:{},kind:"raw"}}},D=I;typeof window<"u"&&(window.PrintableBinary=I);var ae=new TextEncoder,X=2*1024*1024,se=2*1024*1024*1024,H=1024*1024;async function ie({map:a,side:e,format:t,toggle:r,keep:n,file:o,text:s},i,c=()=>{}){let l=new D({map:a}),f=performance.now(),h=()=>((performance.now()-f)/1e3).toFixed(2)+" s";if(o?.size>se)throw Error("File exceeds 2 GiB");if(e==="decode"){let g=o?new Uint8Array(await o.arrayBuffer()):s;o&&o.size<X&&c(new TextDecoder("utf-8",{ignoreBOM:!0}).decode(g)),i(50);let{bytes:x,filename:y,meta:m,kind:E,summary:R}=l.decodeText(g,{mode:t,strict:r,preserve:n}),L={format:E==="container"?"File container":"Raw \xB7 no embedded metadata"};if(E==="container"){L.integrity="CRC-32 verified";for(let T of["filename","modified_ms","created_ms","mode","owner","group","mime"])m[T]!=null&&(L[T]=T.endsWith("_ms")?new Date(m[T]).toLocaleString():String(m[T]))}let Z=R?.invalid_events?" Recovered "+R.invalid_events+" invalid events ("+R.invalid_bytes+" bytes).":"";return{bytes:x,filename:String(y),mime:m.mime||"application/octet-stream",info:L,text:"",detail:"Decoded "+x.length+" bytes in "+h()+" \xB7 "+y+Z}}if(e!=="encode"||!o)throw Error("Select a file to encode.");let d={},u;if(t==="text"&&o.size>10*H){let g=[];for(let x=0;x<o.size;x+=H)g.push(l.encode(new Uint8Array(await o.slice(x,x+H).arrayBuffer()),{preserve:n})),i(Math.floor(100*x/o.size));u=g.join("")}else{let g=new Uint8Array(await o.arrayBuffer());if(i(50),t==="container"){let x=l.encodeToContainer(g,{filename:o.name,modified_ms:o.lastModified,mime:o.type||void 0},{preserve:n});d["CRC-32"]=x.crc32,u=JSON.stringify(x,null,2)}else{if(t==="textual"&&!r&&l.hasLeadingTag(g))throw Error("Input starts with a reserved tag. Enable \u201CAllow literal leading tags\u201D to encode it.");u=l.encode(g,{textual:t!=="text",untagged:t==="payload",preserve:n})}}let w=ae.encode(u),v=t==="container",p=v?o.name+".pbf.json":/\.pbt$/i.test(o.name)?o.name:o.name+".pbt";return{bytes:w,filename:p,mime:v?"application/json":"text/plain;charset=utf-8",text:w.length<X?u:"",info:d,detail:o.size+" \u2192 "+w.length+" bytes in "+h()+(w.length>=X?" \xB7 Preview too large. Use Copy or Download.":"")}}typeof self<"u"&&(self.onmessage=async({data:a})=>{try{let e=await ie(a,t=>self.postMessage({kind:"progress",percent:t}),t=>self.postMessage({kind:"preview",text:t}));self.postMessage({kind:"done",...e},[e.bytes.buffer])}catch(e){self.postMessage({kind:"error",text:e.message})}});export{ie as convert};
+</script>
+<script id="elm">(L=>{function n(n,r,e){return e.a=n,e.f=r,e}function v(e){return n(2,e,function(r){return function(n){return e(r,n)}})}function r(t){return n(3,t,function(e){return function(r){return function(n){return t(e,r,n)}}})}function D(u){return n(4,u,function(t){return function(e){return function(r){return function(n){return u(t,e,r,n)}}}})}function G(a){return n(5,a,function(u){return function(t){return function(e){return function(r){return function(n){return a(u,t,e,r,n)}}}}})}function S(i){return n(6,i,function(a){return function(u){return function(t){return function(e){return function(r){return function(n){return i(a,u,t,e,r,n)}}}}}})}function z(o){return n(7,o,function(i){return function(a){return function(u){return function(t){return function(e){return function(r){return function(n){return o(i,a,u,t,e,r,n)}}}}}}})}function l(n,r,e){return 2===n.a?n.f(r,e):n(r)(e)}function d(n,r,e,t){return 3===n.a?n.f(r,e,t):n(r)(e)(t)}function s(n,r,e,t,u){return 4===n.a?n.f(r,e,t,u):n(r)(e)(t)(u)}function P(n,r,e,t,u,a){return 5===n.a?n.f(r,e,t,u,a):n(r)(e)(t)(u)(a)}function R(n,r,e,t,u,a,i,o){return 7===n.a?n.f(r,e,t,u,a,i,o):n(r)(e)(t)(u)(a)(i)(o)}function o(n,r){for(var e,t=[],u=q(n,r,0,t);u&&(e=t.pop());u=q(e.a,e.b,0,t));return u}function q(n,r,e,t){if(n!==r){if("object"!=typeof n||null===n||null===r)return"function"==typeof n&&X(5),!1;if(100<e)t.push({a:n,b:r});else for(var u in n.$<0&&(n=qr(n),r=qr(r)),n)if(!q(n[u],r[u],e+1,t))return!1}return!0}function i(n,r,e){if("object"!=typeof n)return n===r?0:n<r?-1:1;if(void 0===n.$)return(e=(e=i(n.a,r.a))||i(n.b,r.b))||i(n.c,r.c);for(;n.b&&r.b&&!(e=i(n.a,r.a));n=n.b,r=r.b);return e||(n.b?1:r.b?-1:0)}var V=0;function $(n,r){var e,t={};for(e in n)t[e]=n[e];for(e in r)t[e]=r[e];return t}function W(n,r){if("string"==typeof n)return n+r;if(!n.b)return r;var e={$:1,a:n.a,b:r};n=n.b;for(var t=e;n.b;n=n.b)t=t.b={$:1,a:n.a,b:r};return e}var b={$:0};function M(n,r){return{$:1,a:n,b:r}}var U=v(M);function h(n){for(var r=b,e=n.length;e--;)r={$:1,a:n[e],b:r};return r}function Y(n){for(var r=[];n.b;n=n.b)r.push(n.a);return r}var H=r(function(n,r,e){for(var t=[];r.b&&e.b;r=r.b,e=e.b)t.push(l(n,r.a,e.a));return h(t)}),K=r(function(n,r,e){for(var t=Array(n),u=0;u<n;u++)t[u]=e(r+u);return t}),Q=v(function(n,r){for(var e=Array(n),t=0;t<n&&r.b;t++)e[t]=r.a,r=r.b;return e.length=t,{a:e,b:r}});function X(n){throw Error("https://github.com/elm/core/blob/1.0.0/hints/"+n+".md")}var Z=Math.ceil,nn=Math.floor,rn=Math.log,en=v(function(n,r){return r.split(n)}),tn=v(function(n,r){return r.join(n)}),un=v(function(n,r){for(var e=r.length;e--;){var t=r[e],u=r.charCodeAt(e);if(!n(t=u<56320||57343<u?t:r[--e]+t))return!1}return!0}),an={$:2,b:function(n){return"number"!=typeof n||(n<=-2147483647||2147483647<=n||(0|n)!==n)&&(!isFinite(n)||n%1)?g("an INT",n):j(n)}},on={$:2,b:function(n){return"boolean"==typeof n?j(n):g("a BOOL",n)}},cn={$:2,b:function(n){return j(n)}},fn={$:2,b:function(n){return"string"==typeof n?j(n):n instanceof String?j(n+""):g("a STRING",n)}},sn=v(function(n,r){return{$:6,d:n,b:r}}),bn=v(function(n,r){return{$:10,b:r,h:n}}),vn=v(function(n,r){return{$:9,f:n,g:[r]}}),e=r(function(n,r,e){return{$:9,f:n,g:[r,e]}}),ln=D(function(n,r,e,t){return{$:9,f:n,g:[r,e,t]}}),dn=z(function(n,r,e,t,u,a,i){return{$:9,f:n,g:[r,e,t,u,a,i]}}),$n=v(p);function p(n,r){switch(n.$){case 2:return n.b(r);case 5:return null===r?j(n.c):g("null",r);case 3:return pn(r)?hn(n.b,r,h):g("a LIST",r);case 4:return pn(r)?hn(n.b,r,gn):g("an ARRAY",r);case 6:var e=n.d;return"object"==typeof r&&null!==r&&e in r?(a=p(n.b,r[e]),A(a)?a:w(l(Wr,e,a.a))):g("an OBJECT with a field named `"+e+"`",r);case 7:e=n.e;return pn(r)?e<r.length?(a=p(n.b,r[e]),A(a)?a:w(l(Mr,e,a.a))):g("a LONGER array. Need index "+e+" but only see "+r.length+" entries",r):g("an ARRAY",r);case 8:if("object"!=typeof r||null===r||pn(r))return g("an OBJECT",r);var t,u=b;for(t in r)if(Object.prototype.hasOwnProperty.call(r,t)){var a=p(n.b,r[t]);if(!A(a))return w(l(Wr,t,a.a));u={$:1,a:{a:t,b:a.a},b:u}}return j(k(u));case 9:for(var i=n.f,o=n.g,c=0;c<o.length;c++){a=p(o[c],r);if(!A(a))return a;i=i(a.a)}return j(i);case 10:a=p(n.b,r);return A(a)?p(n.h(a.a),r):a;case 11:for(var f=b,s=n.g;s.b;s=s.b){a=p(s.a,r);if(A(a))return a;f={$:1,a:a.a,b:f}}return w(Ur(k(f)));case 1:return w(l(Vr,n.a,r));case 0:return j(n.a)}}function hn(n,r,e){for(var t=r.length,u=Array(t),a=0;a<t;a++){var i=p(n,r[a]);if(!A(i))return w(l(Mr,a,i.a));u[a]=i.a}return j(e(u))}function pn(n){return Array.isArray(n)||"undefined"!=typeof FileList&&n instanceof FileList}function gn(r){return l(_e,r.length,function(n){return r[n]})}function g(n,r){return w(l(Vr,"Expecting "+n,r))}function mn(n,r){if(n===r)return!0;if(n.$!==r.$)return!1;switch(n.$){case 0:case 1:return n.a===r.a;case 2:return n.b===r.b;case 5:return n.c===r.c;case 3:case 4:case 8:return mn(n.b,r.b);case 6:return n.d===r.d&&mn(n.b,r.b);case 7:return n.e===r.e&&mn(n.b,r.b);case 9:return n.f===r.f&&yn(n.g,r.g);case 10:return n.h===r.h&&mn(n.b,r.b);case 11:return yn(n.g,r.g)}}function yn(n,r){var e=n.length;if(e!==r.length)return!1;for(var t=0;t<e;t++)if(!mn(n[t],r[t]))return!1;return!0}var wn=v(function(n,r){return JSON.stringify(r,null,n)+""});function jn(n){return n}var kn=r(function(n,r,e){return"toJSON"===n&&"function"==typeof r||(e[n]=r),e});function An(n){return{$:0,a:n}}var Cn=v(function(n,r){return{$:3,b:n,d:r}}),_n=0;function xn(n){n={$:0,e:_n++,f:n,g:null,h:[]};return Bn(n),n}function Nn(r){return{$:2,b:function(n){n({$:0,a:xn(r)})},c:null}}function En(n,r){n.h.push(r),Bn(n)}var On=!1,In=[];function Bn(n){if(In.push(n),!On){for(On=!0;n=In.shift();)(r=>{for(;r.f;){var n=r.f.$;if(0===n||1===n){for(;r.g&&r.g.$!==n;)r.g=r.g.i;if(!r.g)return;r.f=r.g.b(r.f.a),r.g=r.g.i}else{if(2===n)return r.f.c=r.f.b(function(n){r.f=n,Bn(r)});if(5===n){if(0===r.h.length)return;r.f=r.f.b(r.h.shift())}else r.g={$:3===n?0:1,b:r.f.b,i:r.g},r.f=r.f.d}}})(n);On=!1}}function Fn(n,r,e,t,u,a){var n=l($n,n,r?r.flags:void 0),i=(A(n)||X(2),{}),r=e(n.a),o=r.a,c=a(f,o),e=((n,r)=>{var e,t;for(t in m){var u=m[t];u.a&&((e=e||{})[t]=u.a(t,r)),n[t]=((n,r)=>{var t={g:r,h:void 0},u=n.c,a=n.d,i=n.e,o=n.f;function c(e){return l(Cn,c,{$:5,b:function(n){var r=n.a;return 0===n.$?d(a,t,r,e):i&&o?s(u,t,r.i,r.j,e):d(u,t,i?r.i:r.j,e)}})}return t.h=xn(l(Cn,c,n.b))})(u,r)}return e})(i,f);function f(n,r){n=l(t,n,o);c(o=n.a,r),Gn(i,n.b,u(o))}return Gn(i,r.b,u(o)),e?{ports:e}:{}}var m={},Tn=v(function(r,e){return{$:2,b:function(n){r.g(e),n({$:0,a:V})},c:null}});function Jn(r){return function(n){return{$:1,k:r,l:n}}}var Ln=[],Dn=!1;function Gn(n,r,e){if(Ln.push({p:n,q:r,r:e}),!Dn){Dn=!0;for(var t;t=Ln.shift();)((n,r,e)=>{var t,u={};for(t in Sn(!0,r,u,null),Sn(!1,e,u,null),n)En(n[t],{$:"fx",a:u[t]||{i:b,j:b}})})(t.p,t.q,t.r);Dn=!1}}function Sn(n,r,e,t){switch(r.$){case 1:var u=r.k,a=((n,r,e,t)=>{function u(n){for(var r=e;r;r=r.t)n=r.s(n);return n}return l(n?m[r].e:m[r].f,u,t)})(n,u,t,r.l);return void(e[u]=((n,r,e)=>(e=e||{i:b,j:b},n?e.i={$:1,a:r,b:e.i}:e.j={$:1,a:r,b:e.j},e))(n,a,e[u]));case 2:for(var i=r.m;i.b;i=i.b)Sn(n,i.a,e,t);return;case 3:Sn(n,r.o,e,{s:r.n,t:t})}}function zn(n){m[n]&&X(3)}var Pn=v(function(n,r){return r});function Rn(n){var e,i=[],o=m[n].u,c=(e=0,{$:2,b:function(n){var r=setTimeout(function(){n({$:0,a:V})},e);return function(){clearTimeout(r)}},c:null});return m[n].b=c,m[n].c=r(function(n,r,e){for(;r.b;r=r.b)for(var t=i,u=o(r.a),a=0;a<t.length;a++)t[a](u);return c}),{subscribe:function(n){i.push(n)},unsubscribe:function(n){(n=(i=i.slice()).indexOf(n))<0||i.splice(n,1)}}}var qn,Vn=v(function(r,e){return function(n){return r(e(n))}});function Wn(n,t){var u=b,a=m[n].u,i={$:0,a:null};return m[n].b=i,m[n].c=r(function(n,r,e){return u=r,i}),{send:function(n){A(n=l($n,a,n))||X(4);for(var r=n.a,e=u;e.b;e=e.b)t(e.a(r))}}}var Mn="undefined"!=typeof document?document:{};function Un(n){return{$:0,a:n}}var Yn,c=v(function(a,i){return v(function(n,r){for(var e=[],t=0;r.b;r=r.b){var u=r.a;t+=u.b||0,e.push(u)}return t+=e.length,{$:1,c:i,d:er(n),e:e,f:a,b:t}})})(void 0),Hn=(v(function(a,i){return v(function(n,r){for(var e=[],t=0;r.b;r=r.b){var u=r.a;t+=u.b.b||0,e.push(u)}return t+=e.length,{$:2,c:i,d:er(n),e:e,f:a,b:t}})})(void 0),v(function(n,r){return{$:"a0",n:n,o:r}})),Kn=v(function(n,r){return{$:"a2",n:n,o:r}}),Qn=v(function(n,r){return{$:"a3",n:n,o:r}}),Xn=/(^|:)script$/i,Zn=/^(on|formAction$)/i,nr=/^[\0-\x20\s]*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i,rr=/^[\0-\x20\s]*(j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:|d\s*a\s*t\s*a\s*:\s*t\s*e\s*x\s*t\s*\/\s*h\s*t\s*m\s*l\s*(,|;))/i;function er(n){for(var r={};n.b;n=n.b){var e,t=n.a,u=t.$,a=t.n,t=t.o;"a2"===u?"className"===a?tr(r,a,t):r[a]=t:(e=r[u]||(r[u]={}),"a3"===u&&"class"===a?tr(e,a,t):e[a]=t)}return r}function tr(n,r,e){var t=n[r];n[r]=t?t+" "+e:e}function f(n,r){var e=n.$;if(5===e)return f(n.k||(n.k=n.m()),r);if(0===e)return Mn.createTextNode(n.a);if(4===e){for(var t=n.k,u=n.j;4===t.$;)"object"!=typeof u?u=[u,t.j]:u.push(t.j),t=t.k;var a={j:u,p:r};(i=f(t,a)).elm_event_node_ref=a}else if(3===e)ur(i=n.h(n.g),r,n.d);else{var i=n.f?Mn.createElementNS(n.f,n.c):Mn.createElement(n.c);qn&&"a"==n.c&&i.addEventListener("click",qn(i)),ur(i,r,n.d);for(var o=n.e,c=0;c<o.length;c++)i.appendChild(f(1===e?o[c]:o[c].b,r))}return i}function ur(n,r,e){for(var t in e){var u=e[t];"a1"===t?((n,r)=>{var e,t=n.style;for(e in r)t[e]=r[e]})(n,u):"a0"===t?((n,r,e)=>{var t,u=n.elmFs||(n.elmFs={});for(t in e){var a=e[t],i=u[t];if(a){if(i){if(i.q.$===a.$){i.q=a;continue}n.removeEventListener(t,i)}i=((c,n)=>{function f(n){var r=f.q,e=p(r.a,n);if(A(e)){for(var t,r=Ee(r),e=e.a,u=r?r<3?e.a:e.I:e,a=1==r?e.b:3==r&&e.aE,i=(a&&n.stopPropagation(),(2==r?e.b:3==r&&e.aA)&&n.preventDefault(),c);t=i.j;){if("function"==typeof t)u=t(u);else for(var o=t.length;o--;)u=t[o](u);i=i.p}i(u,a)}}return f.q=n,f})(r,a),n.addEventListener(t,i,Yn&&{passive:Ee(a)<2}),u[t]=i}else n.removeEventListener(t,i),u[t]=void 0}})(n,r,u):"a3"===t?((n,r)=>{for(var e in r){var t=r[e];void 0!==t?n.setAttribute(e,t):n.removeAttribute(e)}})(n,u):"a4"===t?((n,r)=>{for(var e in r){var t=r[e],u=t.f,t=t.o;void 0!==t?n.setAttributeNS(u,e,t):n.removeAttributeNS(u,e)}})(n,u):("value"!==t&&"checked"!==t||n[t]!==u)&&(n[t]=u)}}try{window.addEventListener("t",null,Object.defineProperty({},"passive",{get:function(){Yn=!0}}))}catch(n){}function ar(n,r){var e=[];return O(n,r,e,0),e}function E(n,r,e,t){r={$:r,r:e,s:t,t:void 0,u:void 0};return n.push(r),r}function O(n,r,e,t){if(n!==r){var u=n.$,a=r.$;if(u!==a){if(1!==u||2!==a)return void E(e,0,t,r);r=(n=>{for(var r=n.e,e=r.length,t=Array(e),u=0;u<e;u++)t[u]=r[u].b;return{$:1,c:n.c,d:n.d,e:t,f:n.f,b:n.b}})(r),a=1}switch(a){case 5:for(var i=n.l,o=r.l,c=i.length,f=c===o.length;f&&c--;)f=i[c]===o[c];if(f)return void(r.k=n.k);r.k=r.m();var s=[];return O(n.k,r.k,s,0),void(0<s.length&&E(e,1,t,s));case 4:for(var b=n.j,v=r.j,l=!1,d=n.k;4===d.$;)l=!0,"object"!=typeof b?b=[b,d.j]:b.push(d.j),d=d.k;for(var $=r.k;4===$.$;)l=!0,"object"!=typeof v?v=[v,$.j]:v.push($.j),$=$.k;return l&&b.length!==v.length?void E(e,0,t,r):((l?((n,r)=>{for(var e=0;e<n.length;e++)if(n[e]!==r[e])return;return 1})(b,v):b===v)||E(e,2,t,v),void O(d,$,e,t+1));case 0:return void(n.a!==r.a&&E(e,3,t,r.a));case 1:return void ir(n,r,e,t,cr);case 2:return void ir(n,r,e,t,fr);case 3:if(n.h!==r.h)return void E(e,0,t,r);s=or(n.d,r.d),s=(s&&E(e,4,t,s),r.i(n.g,r.g));s&&E(e,5,t,s)}}}function ir(n,r,e,t,u){var a;n.c!==r.c||n.f!==r.f?E(e,0,t,r):((a=or(n.d,r.d))&&E(e,4,t,a),u(n,r,e,t))}function or(n,r,e){var t,u,a,i,o;for(u in n)"a1"===u||"a0"===u||"a3"===u||"a4"===u?(a=or(n[u],r[u]||{},u))&&((t=t||{})[u]=a):u in r?(a=n[u])===(i=r[u])&&"value"!==u&&"checked"!==u||"a0"===e&&((n,r)=>n.$==r.$&&mn(n.a,r.a))(a,i)||((t=t||{})[u]=i):(t=t||{})[u]=e?"a1"===e?"":"a0"===e||"a3"===e?void 0:{f:n[u].f,o:void 0}:"string"==typeof n[u]?"":null;for(o in r)o in n||((t=t||{})[o]=r[o]);return t}function cr(n,r,e,t){var u=n.e,a=r.e,n=u.length,r=a.length;r<n?E(e,6,t,{v:r,i:n-r}):n<r&&E(e,7,t,{v:n,e:a});for(var i=n<r?n:r,o=0;o<i;o++){var c=u[o];O(c,a[o],e,++t),t+=c.b||0}}function fr(n,r,e,t){for(var u=[],a={},i=[],o=n.e,c=r.e,f=o.length,s=c.length,b=0,v=0,l=t;b<f&&v<s;){var d=o[b],$=c[v],h=d.a,p=$.a,g=d.b,m=$.b,y=void 0,w=void 0;if(h===p)O(g,m,u,++l),l+=g.b||0,b++,v++;else{var j,k,A,C,_=o[b+1],x=c[v+1];if(_&&(k=_.b,w=p===(j=_.a)),x&&(C=x.b,y=h===(A=x.a)),y&&w)O(g,C,u,++l),br(a,u,h,m,v,i),l+=g.b||0,vr(a,u,h,k,++l),l+=k.b||0,b+=2,v+=2;else if(y)l++,br(a,u,p,m,v,i),O(g,C,u,l),l+=g.b||0,b+=1,v+=2;else if(w)vr(a,u,h,g,++l),l+=g.b||0,O(k,m,u,++l),l+=k.b||0,b+=2,v+=1;else{if(!_||j!==A)break;vr(a,u,h,g,++l),br(a,u,p,m,v,i),l+=g.b||0,O(k,C,u,++l),l+=k.b||0,b+=2,v+=2}}}for(;b<f;){g=(d=o[b]).b;vr(a,u,d.a,g,++l),l+=g.b||0,b++}for(;v<s;){var N=N||[];br(a,u,($=c[v]).a,$.b,void 0,N),v++}(0<u.length||0<i.length||N)&&E(e,8,t,{w:u,x:i,y:N})}var sr="_elmW6BL";function br(n,r,e,t,u,a){var i,o=n[e];o?1===o.c?(a.push({r:u,A:o}),o.c=2,O(o.z,t,i=[],o.r),o.r=u,o.s.s={w:i,A:o}):br(n,r,e+sr,t,u,a):(a.push({r:u,A:o={c:0,z:t,r:u,s:void 0}}),n[e]=o)}function vr(n,r,e,t,u){var a,i=n[e];i?0===i.c?(i.c=2,O(t,i.z,a=[],u),E(r,9,u,{w:a,A:i})):vr(n,r,e+sr,t,u):(a=E(r,9,u,void 0),n[e]={c:1,z:t,r:u,s:a})}function lr(n,r,e,t){!function n(r,e,t,u,a,i,o){var c=t[u];var f=c.r;for(;f===a;){var s,b=c.$;if(1===b?lr(r,e.k,c.s,o):8===b?(c.t=r,c.u=o,0<(s=c.s.w).length&&n(r,e,s,0,a,i,o)):9===b?(c.t=r,c.u=o,(b=c.s)&&(b.A.s=r,0<(s=b.w).length)&&n(r,e,s,0,a,i,o)):(c.t=r,c.u=o),!(c=t[++u])||(f=c.r)>i)return u}var v=e.$;if(4===v){for(var l=e.k;4===l.$;)l=l.k;return n(r,l,t,u,a+1,i,r.elm_event_node_ref)}var d=e.e;var $=r.childNodes;for(var h=0;h<d.length;h++){var p=1===v?d[h]:d[h].b,g=++a+(p.b||0);if(a<=f&&f<=g&&(u=n($[h],p,t,u,a,g,o),!(c=t[u])||(f=c.r)>i))return u;a=g}return u}(n,r,e,0,0,r.b,t)}function dr(n,r,e,t){return 0===e.length?n:(lr(n,r,e,t),$r(n,e))}function $r(n,r){for(var e=0;e<r.length;e++){var t=r[e],u=t.t,t=((n,r)=>{switch(r.$){case 0:return((n,r,e)=>{var t=n.parentNode;return(r=f(r,e)).elm_event_node_ref||(r.elm_event_node_ref=n.elm_event_node_ref),t&&r!==n&&t.replaceChild(r,n),r})(n,r.s,r.u);case 4:return ur(n,r.u,r.s),n;case 3:return n.replaceData(0,n.length,r.s),n;case 1:return $r(n,r.s);case 2:return n.elm_event_node_ref?n.elm_event_node_ref.j=r.s:n.elm_event_node_ref={j:r.s,p:r.u},n;case 6:for(var e=r.s,t=0;t<e.i;t++)n.removeChild(n.childNodes[e.v]);return n;case 7:for(var u=(e=r.s).e,t=e.v,a=n.childNodes[t];t<u.length;t++)n.insertBefore(f(u[t],r.u),a);return n;case 9:var i;return(e=r.s)?(void 0!==(i=e.A).r&&n.parentNode.removeChild(n),i.s=$r(n,e.w)):n.parentNode.removeChild(n),n;case 8:return((n,r)=>{for(var e=r.s,t=((n,r)=>{if(n){for(var e=Mn.createDocumentFragment(),t=0;t<n.length;t++){var u=n[t].A;e.appendChild(2===u.c?u.s:f(u.z,r.u))}return e}})(e.y,r),u=(n=$r(n,e.w),e.x),a=0;a<u.length;a++){var i=u[a],o=i.A,o=2===o.c?o.s:f(o.z,r.u);n.insertBefore(o,n.childNodes[i.r])}return t&&n.appendChild(t),n})(n,r);case 5:return r.s(n);default:X(10)}})(u,t);u===n&&(n=t)}return n}function hr(n){if(3===n.nodeType)return{$:0,a:n.textContent};if(1!==n.nodeType)return{$:0,a:""};for(var r=b,e=n.attributes,t=e.length;t--;)var u=e[t],r={$:1,a:l(Qn,u.name,u.value),b:r};for(var a=n.tagName.toLowerCase(),i=b,o=n.childNodes,t=o.length;t--;)i={$:1,a:hr(o[t]),b:i};return d(c,a,r,i)}var pr=D(function(r,n,e,i){return Fn(n,i,r.bV,r.co,r.ci,function(e,n){var t=r.cp,u=i.node,a=hr(u);return mr(n,function(n){var n=t(n),r=ar(a,n);u=dr(u,a,r,e),a=n})})}),gr="undefined"!=typeof requestAnimationFrame?requestAnimationFrame:function(n){return setTimeout(n,1e3/60)};function mr(e,t){t(e);var u=0;function a(){u=1===u?0:(gr(a),t(e),1)}return function(n,r){e=n,r?(t(e),2===u&&(u=1)):(0===u&&gr(a),u=2)}}function yr(n){return l(Zr,"\n    ",l(ne,"\n",n))}function wr(n){return d(re,v(function(n,r){return r+1}),0,n)}function jr(n){return 97<=(n=ie(n))&&n<=122}function kr(n){return(n=ie(n))<=90&&65<=n}function Ar(n){return jr(n)||kr(n)||(n=>(n=ie(n))<=57&&48<=n)(n)}function Cr(n){return n}function _r(n){return{V:n?4:0,J:"",W:"",s:Re,e:_,aj:!1}}function xr(n){switch(n.$){case 1:return{a:He,b:l(Ze,"cancel",n.a)};case 4:return{a:_,b:l(Ze,"discard",n.a)};default:return{a:_,b:C}}}function Nr(n){return{$:6,a:n}}function Er(n){return{$:7,a:n}}function Or(n){return{$:8,a:n}}function Ir(n){return{$:5,a:n}}function Br(n){return{$:9,a:n}}function Fr(n){return $(n,{J:"",e:_})}function Tr(n){return{$:2,a:n}}function Jr(n){return l(Nt,"click",Ne(n))}function Lr(n){return{a:n,b:!0}}function Dr(n){return l(Et,"input",l(a,Lr,l(a,n,Ot)))}function Gr(n){return c((n=>Xn.test(n)?"p":n)(n))}function Sr(n){switch(n){case 4:return"Auto (tag, container or legacy bytewise)";case 0:return"Bytewise · .pbt";case 1:return"Tagged textual v1";case 2:return"Untagged textual v1";default:return"File container · .pbf.json"}}function zr(n){return l(I,"href",nr.test(n=n)?"":n)}var Pr=v(function(n,r){return n}),y=U,Rr=r(function(n,r,e){for(;;){if(-2===e.$)return r;var t=e.d,u=n,a=d(n,e.b,e.c,d(Rr,n,r,e.e));n=u,r=a,e=t}}),qr=function(n){return d(Rr,r(function(n,r,e){return l(y,{a:n,b:r},e)}),b,n)},w=function(n){return{$:1,a:n}},Vr=v(function(n,r){return{$:3,a:n,b:r}}),Wr=v(function(n,r){return{$:0,a:n,b:r}}),Mr=v(function(n,r){return{$:1,a:n,b:r}}),j=function(n){return{$:0,a:n}},Ur=function(n){return{$:2,a:n}},Yr=function(n){return{$:0,a:n}},Hr={$:1},Kr=un,Qr=wn,Xr=function(n){return n+""},Zr=v(function(n,r){return l(tn,n,Y(r))}),ne=v(function(n,r){return h(l(en,n,r))}),re=r(function(n,r,e){for(;;){if(!e.b)return r;var t=e.b,u=n,a=l(n,e.a,r);n=u,r=a,e=t}}),ee=H,te=r(function(n,r,e){for(;;){if(1<=i(n,r))return e;var t=n,u=r-1,a=l(y,r,e);n=t,r=u,e=a}}),ue=v(function(n,r){return d(te,n,r,b)}),ae=v(function(n,r){return d(ee,n,l(ue,0,wr(r)-1),r)}),ie=function(n){var r=n.charCodeAt(0);return r<55296||56319<r?r:1024*(r-55296)+n.charCodeAt(1)-56320+65536},k=function(n){return d(re,y,b,n)},oe=function(n){var r=n.charCodeAt(0);return isNaN(r)?Hr:Yr(r<55296||56319<r?{a:n[0],b:n.slice(1)}:{a:n[0]+n[1],b:n.slice(2)})},ce=v(function(n,r){return"\n\n("+Xr(n+1)+(") "+yr(fe(r)))}),fe=function(n){return l(se,n,b)},se=v(function(n,r){for(;;)switch(n.$){case 0:var e=n.a,t=n.b,u=(u=a=void 0,1!==(u=oe(e)).$&&(a=(u=u.a).b,(n=>jr(n)||kr(n))(u.a))&&l(Kr,Ar,a));n=t,r=l(y,u?"."+e:"['"+e+"']",r);continue;case 1:var t=n.b,a="["+Xr(n.a)+"]";n=t,r=l(y,a,r);continue;case 2:u=n.a;if(u.b){if(u.b.b)return i=(r.b?"The Json.Decode.oneOf at json"+l(Zr,"",k(r)):"Json.Decode.oneOf")+" failed in the following "+Xr(wr(u))+" ways:",l(Zr,"\n\n",l(y,i,l(ae,ce,u)));n=t=u.a,r=r;continue}return"Ran into a Json.Decode.oneOf with no possibilities"+(r.b?" at json"+l(Zr,"",k(r)):"!");default:var i,e=n.a,o=n.b;return(i=r.b?"Problem with the value at json"+l(Zr,"",k(r))+":\n\n    ":"Problem with the given value:\n\n")+(yr(l(Qr,4,o))+"\n\n")+e}var a,u}),be=D(function(n,r,e,t){return{$:0,a:n,b:r,c:e,d:t}}),ve=[],le=Z,de=v(function(n,r){return rn(r)/rn(n)}),$e=le(l(de,2,32)),he=s(be,0,$e,ve,ve),pe=K,ge=nn,me=function(n){return n.length},ye=v(function(n,r){return 0<i(n,r)?n:r}),we=Q,je=v(function(n,r){for(;;){var e=l(we,32,n),t=e.b,e=l(y,{$:0,a:e.a},r);if(!t.b)return k(e);n=t,r=e}}),ke=v(function(n,r){for(;;){var e=le(r/32);if(1===e)return l(we,32,n).a;n=l(je,n,b),r=e}}),Ae=v(function(n,r){var e,t;return r.g?(t=ge(l(de,32,(e=32*r.g)-1)),n=n?k(r.j):r.j,n=l(ke,n,r.g),s(be,me(r.i)+e,l(ye,5,t*$e),n,r.i)):s(be,me(r.i),$e,ve,r.i)}),Ce=G(function(n,r,e,t,u){for(;;){if(r<0)return l(Ae,!1,{j:t,g:e/32|0,i:u});var a={$:1,a:d(pe,32,r,n)};n=n,r=r-32,e=e,t=l(y,a,t),u=u}}),_e=v(function(n,r){var e;return 0<n?P(Ce,r,n-(e=n%32)-32,n,b,d(pe,e,n-e,r)):he}),A=function(n){return!n.$},a=vn,xe=e,Ne=function(n){return{$:0,a:n}},Ee=function(n){switch(n.$){case 0:return 0;case 1:return 1;case 2:return 2;default:return 3}},Oe=An,U=Oe(0),Ie=D(function(n,r,e,t){var u,a,i,o;return t.b?(u=t.a,(t=t.b).b?(a=t.a,(t=t.b).b?(i=t.a,(t=t.b).b?(o=t.b,l(n,u,l(n,a,l(n,i,l(n,t.a,500<e?d(re,n,r,k(o)):s(Ie,n,r,e+1,o)))))):l(n,u,l(n,a,l(n,i,r)))):l(n,u,l(n,a,r))):l(n,u,r)):r}),Be=r(function(n,r,e){return s(Ie,n,r,0,e)}),Fe=v(function(e,n){return d(Be,v(function(n,r){return l(y,e(n),r)}),b,n)}),Te=Cn,Je=v(function(r,n){return l(Te,function(n){return Oe(r(n))},n)}),Le=r(function(e,n,t){return l(Te,function(r){return l(Te,function(n){return Oe(l(e,r,n))},t)},n)}),De=Tn,Ge=v(function(n,r){return Nn(l(Te,De(n),r))}),un=r(function(n,r,e){return l(Je,function(n){return 0},(n=l(Fe,Ge(n),r),d(Be,Le(y),Oe(b),n)))}),wn=(m.Task={b:U,c:un,d:r(function(n,r,e){return Oe(0)}),e:v(function(n,r){return l(Je,n,r)}),f:void 0},Jn("Task"),pr),Se=G(function(n,r,e,t,u){return{y:r,G:n,ad:u,aB:t,ar:e}}),ze=$n,Pe=function(n){return{$:2,m:n}},C=Pe(b),Re={$:0},_={$:0},t=fn,nn=(Z=H=cn,zn(K="receive"),m[K]={f:Vn,u:Z,a:Wn},Jn(K)),qe=v(function(n,r){return{$:1,a:n,b:r}}),Ve=v(function(n,r){return{$:4,a:n,b:r}}),We=v(function(n,r){return{$:1,a:n,b:r}}),Me=v(function(n,r){return 1===r.$&&o(r.a,n)}),Ue=v(function(n,e){var r,t=v(function(n,r){return l(Me,n,e)?r:e});switch(n.$){case 0:return l(t,r=n.a,l(We,r,n.b));case 2:return l(t,r=n.a,l(Ve,r,n.b));case 3:return l(t,r=n.a,{$:3,a:n.b});default:return e}}),Ye=v(function(n,r){var e,t,u,a,i={a:n,b:r.e};n:for(;;)switch(i.a.$){case 1:if(1===i.b.$)return t=(u=i.a).a,u=u.b,a=i.b.a,1===(e=r.s).$&&(e=e.a,o(t,a))?$(r,{s:l(qe,e,u)}):r;break n;case 4:if(4===i.b.$)return u=(e=i.a).b,o(t=e.a,a=i.b.a)?$(r,{J:u}):r;break n;default:break n}return $(r,{e:l(Ue,n,r.e)})}),He={$:2},Ke=jn,Qe=((n,r)=>(zn(n),m[n]={e:Pn,u:r,a:Rn},Jn(n)))("send",Cr),x=jn,Xe=r(function(n,r,e){return Qe((n=l(y,{a:"kind",b:x(n)},l(y,{a:"id",b:Ke(r)},e)),d(re,v(function(n,r){return d(kn,n.a,n.b,r)}),{},n)))}),Ze=v(function(n,r){return d(Xe,n,r,b)}),nt=v(function(n,r){return n?r.y:r.G}),rt=r(function(n,r,e){return $(e,n?{y:r,ad:""}:{G:r,ad:""})}),Q=bn,et=v(function(n,r){return{$:2,a:n,b:r}}),tt=v(function(n,r){return{$:3,a:n,b:r}}),ut=v(function(n,r){return{$:4,a:n,b:r}}),at=S(function(n,r,e,t,u,a){return{bF:u,bI:a,bU:e,cc:t,bi:r,bo:n}}),it=v(function(n,r){return{$:1,a:n,b:r}}),ot=v(function(n,r){return{$:0,a:n,b:r}}),ct=function(n){return{$:1,a:n}},u=sn,N=an,ft=function(n){return{$:8,b:n}},st=dn,bt=l(Q,function(n){var r=l(u,"id",N),e=l(u,"text",t);switch(n){case"progress":return d(xe,ot,r,l(u,"percent",N));case"preview":return d(xe,it,r,e);case"error":return d(xe,tt,r,e);case"notice":return d(xe,ut,r,e);case"route":return l(a,Ir,e);case"key":return l(a,Nr,e);case"paste":return l(a,Er,e);case"resize":return l(a,Or,l(u,"columns",N));case"terminalError":return l(a,Br,e);case"done":return d(xe,et,r,R(st,at,e,l(u,"size",N),l(u,"info",ft(t)),l(u,"recovered",t),l(u,"code",N),l(u,"detail",t)));default:return ct("Unknown reply: "+n)}},l(u,"kind",t)),vt=jn,lt=v(function(n,r){switch(r){case 4:return"auto";case 0:return n?"bytewise":"text";case 1:return"textual";case 2:return"payload";default:return"container"}}),dt=Kr(function(n){return" "<=n&&n<="~"}),$t=r(function(e,t,u){function n(n){return l(r,l(We,i,0),d(Xe,"file",i,h([{a:"side",b:x(e?"decode":"encode")},{a:"format",b:x(l(lt,e,t.V))},{a:"keep",b:x(t.W)},{a:"toggle",b:vt(t.aj)},n])))}var a=xr(t.e).b,i=u.aB+1,r=v(function(n,r){return{a:d(rt,e,$(t,{J:"",e:n}),$(u,{aB:i})),b:Pe(h([a,r]))}});if(!dt(t.W))return l(r,{$:3,a:"Use only printable ASCII for preserve."},C);var o=t.s;switch(o.$){case 0:return l(r,_,C);case 2:return""===o.a?l(r,_,C):n({a:"text",b:x(o.a)});default:var c=o.a;return 2147483648<c.bi?l(r,{$:3,a:"File exceeds the 2 GiB limit."},C):n({a:"token",b:Ke(c.cm)})}}),vn=v(function(n,e){var r=v(function(n,r){return d($t,n,r(l(nt,n,e)),e)});switch(n.$){case 1:var t=n.a,u=n.b;return l(r,t,function(n){return $(n,{s:l(qe,u,"")})});case 3:var t=n.a,a=n.b;return l(r,t,function(n){return $(n,{V:a})});case 4:var t=n.a,i=n.b;return l(r,t,function(n){return $(n,{aj:i})});case 5:var t=n.a,o=n.b;return l(r,t,function(n){return $(n,{W:o})});case 2:var c=n.a,f=xr((b=e.y).e),s=f.a,f=f.b;return{a:d(rt,1,$(b,{J:"",s:{$:2,a:c},e:s}),e),b:f};case 6:return d($t,1,e.y,e);case 9:return{a:e,b:l(Ze,n.a,n.b)};case 8:var b,c=xr((b=l(nt,t=n.a,e)).e),s=c.a,f=c.b;return{a:d(rt,t,$(b,{e:s}),e),b:f};case 7:return{a:d(rt,t=n.a,$(b=l(nt,t,e),{J:"",s:Re,e:_}),e),b:Pe(h([xr(b.e).b,d(Xe,"clear",0,h([{a:"side",b:x(t?"decode":"encode")}]))]))};default:c=l(ze,bt,n.a);return c.$?(s=c.a,{a:$(e,{y:Fr(e.y),G:Fr(e.G),ad:fe(s)}),b:Pe(h([xr(e.G.e).b,xr(e.y.e).b]))}):5===c.a.$?{a:$(e,{ar:"#decode"===c.a.a?1:0}),b:C}:{a:$(e,{y:l(Ye,f=c.a,e.y),G:l(Ye,f,e.G)}),b:C}}}),ht=c("a"),pt=v(function(n,r){return l(Qn,(n=>Zn.test(n)?"data-"+n:n)(n),(n=>rr.test(n)?"":n)(r))}),I=v(function(n,r){return l(Kn,n,x(r))}),B=I("className"),F=c("div"),gt=v(function(n,r){return{$:9,a:n,b:r}}),mt={$:6},yt=c("button"),wt=(e=v(function(n,r){return l(Kn,n,vt(r))}))("disabled"),jt=I("htmlFor"),kt=c("h2"),At=e("hidden"),T=I("id"),Ct=c("label"),_t=I("max"),xt=Hn,Nt=v(function(n,r){return l(xt,n,{$:0,a:r})}),Et=v(function(n,r){return l(xt,n,{$:1,a:r})}),Ot=l(Tn=v(function(n,r){return d(Be,u,r,n)}),h(["target","value"]),t),It=c("p"),Bt=v(function(n,r){return{$:1,a:n,b:r}}),Ft=r(function(n,r,e){return{b$:n,bi:r,cm:e}}),Tt=c("input"),Jt=ln,J=Un,Lt=I("type"),Dt=v(function(n,r){var e=s(Jt,Ft,l(u,"name",t),l(u,"size",N),l(u,"token",N));return d(Gr,"pb-file",h([l(pt,"side",n?"decode":"encode"),l(Nt,"picked",l(a,Bt(n),l(u,"detail",e)))]),h([l(Ct,h([T((n?"decode":"encode")+"Dropzone"),B("dropzone")]),h([J(1===r.$?(e=r.a).b$+(" · "+Xr(e.bi))+" bytes":"Drop a file or choose one"),l(Tt,h([Lt("file"),T(n?"decodeFileInput":"fileInput")]),b)]))]))}),Gt=c("progress"),St=e("readOnly"),zt=c("section"),Pt=v(function(n,r){return{$:4,a:n,b:r}}),Rt=v(function(n,r){return{$:5,a:n,b:r}}),qt=v(function(n,r){return{$:3,a:n,b:r}}),Vt=e("checked"),Wt=v(function(e,n){return d(Be,v(function(n,r){return e(n)?l(y,n,r):r}),b,n)}),Mt=I("name"),U=on,Ut=l(Tn,h(["target","checked"]),U),Yt=c("option"),Ht=c("select"),Kt=e("selected"),Qt=e("spellcheck"),Xt=I("value"),Zt=v(function(n,r){return r.$?n:r.a}),nu=v(function(e,r){function n(n){return l(Ct,b,h([l(Tt,h([Lt("radio"),Mt("encfmt"),Xt(l(lt,e,n)),Vt(o(r.V,n)),Jr(l(qt,e,n))]),b),J(Sr(n))]))}var t,u=h([0,1,2]);return l(F,h([B("settings")]),h([e?(t=l(y,4,u),l(Ct,b,h([J("Input format"),l(Ht,h([T("decodeMode"),Dr(function(r){return l(qt,e,l(Zt,4,(n=l(Wt,function(n){return o(l(lt,e,n),r)},t)).b?Yr(n.a):Hr));var n})]),l(Fe,function(n){return l(Yt,h([Xt(l(lt,e,n)),Kt(o(n,r.V))]),h([J(Sr(n))]))},t))]))):l(F,h([B("formats")]),l(Fe,n,W(u,h([3])))),l(Ct,b,h([l(Tt,h([T(e?"strictDecode":"rawInput"),Lt("checkbox"),Vt(r.aj),(u=Pt(e),l(Nt,"change",l(a,u,Ut)))]),b),J(e?"Strict: reject invalid input instead of recovering":"Allow literal leading tags in tagged textual input")])),l(Ct,b,h([J("Preserve printable ASCII (untagged only)"),l(Tt,h([T((e?"decode":"encode")+"Preserve"),Xt(r.W),Qt(!1),l(I,"autocomplete","off"),Dr(Rt(e))]),b)]))]))}),ru=c("small"),eu=c("span"),tu=c("textarea"),uu=v(function(e,n){var r=!e,t=r?"enc":"dec",u=l(nt,e,n),a=v(function(n,r){var e,n=h((e=4===(e=u.e).$?Yr(e.a):Hr).$?[wt(!0)]:[Jr(l(gt,n,e.a))]);return l(yt,l(y,T(t+r+"Btn"),n),h([J(r)]))});return l(zt,h([T((e?"decode":"encode")+"Panel"),At(!o(n.ar,e)),B("file-grid")]),h([l(F,h([B("inputs")]),h([l(kt,b,h([J(r?"Choose source bytes":"Restore a file")])),l(Dt,e,u.s),l(nu,e,u),l(ru,b,h([J("Files stay in this tab. Limit: 2 GiB, subject to browser memory. Containers retain metadata and verify CRC-32.")])),l(yt,h([T(t+"ClearBtn"),wt(o(u.s,Re)),Jr({$:7,a:e})]),h([J("Clear")]))])),l(F,h([B("result")]),h([l(Ct,h([jt(r?"encOutput":"decodeInput")]),h([J(r?"Encoded output":"Paste encoded text or drop a file")])),l(tu,h([T(r?"encOutput":"decodeInput"),St(r),Xt((n=>{var r=n.s;switch(r.$){case 2:return r.a;case 1:var e=r.b,t=n.e;return 4!==t.$||""===(t=t.b).bo?e:t.bo;default:return""}})(u)),Qt(!1),l(Qn,"rows",Xr(9)),Dr(Tr)]),b),l(F,h([B("samples")]),h([r?l(a,"copy","Copy"):l(yt,h([T("decodeBtn"),wt(o(u.s,Re)||o(u.s,{$:2,a:""})),Jr(mt)]),h([J("Decode")])),l(a,"download","Download")])),l(F,h([l(pt,"role","status"),T(t+"Stats")]),h([(()=>{var n=u.e;switch(n.$){case 1:var r=n.b;return l(F,b,h([l(Gt,h([_t("100"),Xt(Xr(r))]),b),l(yt,h([Jr({$:8,a:e})]),h([J("Cancel")]))]));case 4:r=n.b;return l(F,b,h([l(It,b,h([J(r.bI)])),l(F,h([T(t+"Meta")]),l(Fe,function(n){var r=n.a,n=n.b;return l(It,b,h([l(eu,h([B("kicker")]),h([J(r+" ")])),J(n)]))},r.bU)),J(u.J)]));default:return J((n=>{switch(n.$){case 3:return n.a;case 2:return"Canceled";default:return""}})(u.e))}})()]))]))]))}),un=wn({bV:function(n){n=l(ze,t,n);return n.$?{a:P(Se,_r(0),_r(1),0,0,fe(n.a)),b:C}:{a:P(Se,_r(0),_r(1),"#decode"===n.a?1:0,0,""),b:C}},ci:Pr(nn(function(n){return{$:0,a:n}})),co:vn,cp:function(e){var n=v(function(n,r){return l(ht,h([T("tab"+r),zr("#"+(n?"decode":"encode")),l(pt,"aria-current",o(e.ar,n)?"page":"false")]),h([J(r)]))});return l(F,h([T("files")]),h([l(F,h([B("samples tabs")]),h([l(n,0,"Encode"),l(n,1,"Decode")])),l(It,h([l(pt,"role","alert")]),h([J(e.ad)])),l(uu,0,e),l(uu,1,e)]))}});pr={Files:{init:un(H)(0)}},L.Elm?function n(r,e){for(var t in e)t in r?"init"==t?X(6):n(r[t],e[t]):r[t]=e[t]}(L.Elm,pr):L.Elm=pr})(this);</script>
+<script>// One disposable worker per request. Opaque handles keep File and binary
+// downloads out of Elm strings, especially for non-UTF-8 input.
+function connect(app, map) {
+  const workers = new Map();
+  const files = new Map();
+  const outputs = new Map();
+  const events = new AbortController();
+  const {signal} = events;
+  // Dropping a file outside either picker must not navigate away.
+  for (const event of ['dragover','drop']) {
+    document.addEventListener(event,e=>{
+      if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+    },{signal});
+  }
+  let token = 0;
+  const emit = message => {
+    if (!signal.aborted) app.ports.receive.send(message);
+  };
+  customElements.define('pb-file', class extends HTMLElement {
+    constructor() {
+      super();
+      this.addEventListener('dragover', e => e.preventDefault());
+      this.addEventListener('dragenter', () => this.toggleAttribute('dragging',true));
+      this.addEventListener('dragleave', () => this.removeAttribute('dragging'));
+      this.addEventListener('drop', e => {
+        this.removeAttribute('dragging');
+        e.preventDefault();
+        this.pick(e.dataTransfer.files[0]);
+      });
+      this.addEventListener('change', e => {
+        this.pick(e.target.files[0]);
+        e.target.value = '';
+      });
     }
-
-    function formatFileSize(bytes) {
-      if (bytes === 0) return '0 Bytes';
-      const k = 1024, sizes = ['Bytes', 'KB', 'MB', 'GB'];
-      const i = Math.floor(Math.log(bytes) / Math.log(k));
-      return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
-    }
-
-    function showError(message) {
-      errorMessage.textContent = message;
-      errorMessage.classList.add('visible');
-      setTimeout(() => errorMessage.classList.remove('visible'), 6000);
-    }
-
-    function updateProgress(percent) {
-      progressBar.classList.add('visible');
-      progressFill.style.width = percent + '%';
-      if (percent >= 100) setTimeout(() => { progressBar.classList.remove('visible'); progressFill.style.width = '0%'; }, 1000);
-    }
-
-    function triggerDownload(bytes, filename, mime) {
-      const blob = new Blob([bytes], { type: mime || 'application/octet-stream' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = filename || 'download.bin';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-
-    // ----------------------------- mode switching -----------------------------
-    function setMode(next) {
-      mode = next;
-      const enc = next === 'encode';
-      tabEncode.classList.toggle('active', enc);
-      tabDecode.classList.toggle('active', !enc);
-      encodePanel.hidden = !enc;
-      decodePanel.hidden = enc;
-      errorMessage.classList.remove('visible');
-    }
-
-    // ------------------------------- ENCODE -------------------------------
-    async function processFileInChunks(file, preserve) {
-      const chunkSize = 1024 * 1024;
-      const chunks = Math.ceil(file.size / chunkSize);
-      let offset = 0; const results = [];
-      for (let i = 0; i < chunks; i++) {
-        const buf = await file.slice(offset, offset + chunkSize).arrayBuffer();
-        results.push(encoder.encode(new Uint8Array(buf), {preserve}));
-        offset += chunkSize;
-        updateProgress(Math.round(((i + 1) / chunks) * 100));
-      }
-      return results.join('');
-    }
-
-    function encodeFormat() {
-      const sel = document.querySelector('input[name="encfmt"]:checked');
-      return sel ? sel.value : 'text';
-    }
-
-    async function handleEncodeFile(file) {
+    pick(file) {
       if (!file) return;
-      const current = ++encoding;
-      sourceFile = file;
-      encCopyBtn.disabled = encDownloadBtn.disabled = true;
-      delete encCopyBtn.payload; delete encDownloadBtn.payload;
-      errorMessage.classList.remove('visible');
-      if (!encoder) { showError('Character map is still loading. Please wait and try again.'); return; }
-      if (file.size > MAX_FILE_SIZE) { showError(`File is too large. Maximum size is ${formatFileSize(MAX_FILE_SIZE)}.`); return; }
-
-      fileName.textContent = `File: ${file.name}`;
-      fileSize.textContent = `Size: ${formatFileSize(file.size)}`;
-      fileInfo.classList.add('visible');
-      encOutput.value = ''; encStats.textContent = '';
-
-      try {
-        const start = performance.now();
-        const fmt = encodeFormat();
-        const preserve = $('encodePreserve').value;
-
-        if (fmt === 'container') {
-          updateProgress(40);
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          if (current !== encoding) return;
-          const container = encoder.encodeToContainer(bytes, { filename: file.name, modified_ms: file.lastModified, mime: file.type || undefined }, {preserve});
-          const json = JSON.stringify(container, null, 2);
-          updateProgress(100);
-          const dur = ((performance.now() - start) / 1000).toFixed(2);
-          const jsonBytes = new TextEncoder().encode(json);
-          encOutput.value = jsonBytes.length < 2 * 1024 * 1024 ? json : '';
-          if (jsonBytes.length >= 2 * 1024 * 1024) encOutput.placeholder = `Container is ${formatFileSize(jsonBytes.length)} — too large to display. Use Download.`;
-          encStats.textContent = ` (${formatFileSize(file.size)} → ${formatFileSize(jsonBytes.length)} .pbf.json · crc32 ${container.crc32} · ${dur}s)`;
-          encCopyBtn.disabled = false; encCopyBtn.payload = json;
-          encDownloadBtn.disabled = false; encDownloadBtn.payload = { bytes: jsonBytes, filename: `${file.name}.pbf.json`, mime: 'application/json' };
-          encClearBtn.disabled = false;
-        } else {
-          let encoded;
-          if (fmt === 'text' && file.size > 10 * 1024 * 1024) encoded = await processFileInChunks(file, preserve);
-          else {
-            // Textual UTF-8 source units may straddle arbitrary file slices.
-            updateProgress(50);
-            const input = new Uint8Array(await file.arrayBuffer());
-            if (current !== encoding) return;
-            if (fmt === 'textual' && !$('rawInput').checked && encoder.hasLeadingTag(input)) {
-              throw new Error('Input starts with a reserved tag. Enable “Allow literal leading tags” to encode it.');
-            }
-            encoded = encoder.encode(input, { textual: fmt !== 'text', untagged: fmt === 'payload', preserve });
-            updateProgress(100);
-          }
-          if (current !== encoding) return;
-          const dur = ((performance.now() - start) / 1000).toFixed(2);
-          const encBytes = new TextEncoder().encode(encoded);
-          encOutput.value = encBytes.length < 2 * 1024 * 1024 ? encoded : '';
-          if (encBytes.length >= 2 * 1024 * 1024) encOutput.placeholder = `Encoded output is ${formatFileSize(encBytes.length)} — too large to display. Use Download or Copy.`;
-          encStats.textContent = ` (${formatFileSize(file.size)} → ${formatFileSize(encBytes.length)} in ${dur}s)`;
-          encCopyBtn.disabled = false; encCopyBtn.payload = encoded;
-          const base = file.name || 'encoded';
-          encDownloadBtn.disabled = false; encDownloadBtn.payload = { bytes: encBytes, filename: base.toLowerCase().endsWith('.pbt') ? base : `${base}.pbt`, mime: 'text/plain;charset=utf-8' };
-          encClearBtn.disabled = false;
-        }
-      } catch (err) {
-        if (current !== encoding) return;
-        showError(`Error encoding file: ${err.message}`);
-        console.error(err);
-      }
+      files.set(this.getAttribute('side'), {token: ++token, file});
+      this.dispatchEvent(new CustomEvent('picked', {detail:{token,name:file.name,size:file.size}}));
     }
+  });
+  const route = () => emit({kind:'route', text:location.hash});
+  window.addEventListener('hashchange', route, {signal});
 
-    // ------------------------------- DECODE -------------------------------
-    function renderMeta(res) {
-      const isContainer = res.kind === 'container';
-      metaPanel.classList.toggle('raw', !isContainer);
-      let html = '';
-      if (isContainer) {
-        const m = res.meta;
-        html += `<div class="mp-title">✓ printable-binary-file container</div>`;
-        html += `<div class="mp-row"><span class="mp-key">filename</span> ${escapeHtml(res.filename)}</div>`;
-        html += `<div class="mp-row"><span class="mp-key">size</span> ${formatFileSize(res.bytes.length)} (${res.bytes.length} bytes)</div>`;
-        if (m.modified_ms != null) html += `<div class="mp-row"><span class="mp-key">modified</span> ${new Date(m.modified_ms).toLocaleString()}</div>`;
-        if (m.created_ms != null) html += `<div class="mp-row"><span class="mp-key">created</span> ${new Date(m.created_ms).toLocaleString()}</div>`;
-        if (m.mode != null) html += `<div class="mp-row"><span class="mp-key">mode</span> ${escapeHtml(String(m.mode))}</div>`;
-        if (m.owner != null) html += `<div class="mp-row"><span class="mp-key">owner</span> ${escapeHtml(String(m.owner))}${m.group != null ? ':' + escapeHtml(String(m.group)) : ''}</div>`;
-        if (m.mime) html += `<div class="mp-row"><span class="mp-key">type</span> ${escapeHtml(String(m.mime))}</div>`;
-        html += `<div class="mp-row"><span class="mp-key">integrity</span> <span class="mp-ok">✓ CRC-32 verified</span></div>`;
+  function stop(id) {
+    const active = workers.get(id);
+    if (active) {
+      workers.delete(id);
+      clearTimeout(active.timer);
+      active.worker.terminate();
+    }
+    outputs.delete(id);
+  }
+
+  async function save(id, action) {
+    const notice = text => emit({kind:'notice', id, text});
+    try {
+      const {bytes,filename,mime} = outputs.get(id);
+      if (action === 'copy') {
+        await navigator.clipboard.writeText(new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes));
+        notice('Copied.');
       } else {
-        html += `<div class="mp-title">Raw printable-binary → decoded</div>`;
-        html += `<div class="mp-row"><span class="mp-key">size</span> ${formatFileSize(res.bytes.length)} (${res.bytes.length} bytes)</div>`;
-        html += `<div class="mp-row" style="color:#888">No embedded metadata — wrap with the <code>.pbf.json</code> option on Encode to preserve filename &amp; dates.</div>`;
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([bytes], {type:mime}));
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       }
-      metaPanel.innerHTML = html;
-      metaPanel.classList.add('visible');
-    }
+    } catch (error) { notice(action+' failed: '+error.message); }
+  }
 
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    }
-
-    function doDecode() {
-      if (!encoder) { showError('Character map is still loading. Please wait and try again.'); return; }
-      const text = wire ?? decodeInput.value;
-      if (wire === null && !text) { showError('Paste some printable-binary text or a .pbf.json container, or drop a file.'); return; }
-      try {
-        errorMessage.classList.remove('visible');
-        const start = performance.now();
-        const res = encoder.decodeText(text, {mode: $('decodeMode').value, strict: $('strictDecode').checked,
-          preserve: $('decodePreserve').value});
-        const dur = ((performance.now() - start) / 1000).toFixed(2);
-        renderMeta(res);
-        decStats.textContent = `Decoded ${formatFileSize(res.bytes.length)} in ${dur}s — ready to download as “${res.filename}”.`;
-        if (res.summary?.invalid_events) {
-          decStats.textContent += ` Recovered ${res.summary.invalid_events} invalid events (${res.summary.invalid_bytes} bytes).`;
-        }
-        decDownloadBtn.disabled = false;
-        decDownloadBtn.payload = { bytes: res.bytes, filename: res.filename, mime: res.meta.mime || 'application/octet-stream' };
-        decClearBtn.disabled = false;
-      } catch (err) {
-        metaPanel.classList.remove('visible');
-        decStats.textContent = '';
-        decDownloadBtn.disabled = true; delete decDownloadBtn.payload;
-        showError(`Could not decode: ${err.message}`);
-        console.error(err);
+  function request(data) {
+    const {id,kind,side} = data;
+    const fail = text => {
+      stop(id);
+      emit({kind:'error',id,text});
+    };
+    try {
+      switch (kind) {
+        case 'cancel': case 'discard': return stop(id);
+        case 'clear': return files.delete(side);
+        case 'copy': case 'download': return save(id,kind);
+        case 'lab':
+          data.module = document.getElementById('module').textContent;
+          break;
+        case 'file':
+          if (data.token !== undefined) {
+            const source = files.get(side);
+            if (source?.token !== data.token) throw Error('Select the file again.');
+            data.file = source.file;
+          } else files.delete(side);
+          data.map = map;
+          break;
+        default: throw Error('Unknown worker request');
       }
-    }
-
-    async function handleDecodeFile(file) {
-      if (!file) return;
-      clearDecode();
-      const current = ++reading;
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        if (current !== reading) return;
-        wire = bytes;
-        decodeInput.value = new TextDecoder('utf-8', {ignoreBOM:true}).decode(bytes);
-        decodeBtn.disabled = decClearBtn.disabled = false;
-        doDecode();
-      } catch (err) {
-        showError(`Could not read file: ${err.message}`);
-      }
-    }
-
-    function clearDecode() {
-      reading++;
-      wire = null;
-      decodeInput.value = '';
-      decodeFileInput.value = '';
-      metaPanel.classList.remove('visible'); metaPanel.innerHTML = '';
-      decStats.textContent = '';
-      decodeBtn.disabled = true;
-      decDownloadBtn.disabled = true; delete decDownloadBtn.payload;
-      decClearBtn.disabled = true;
-    }
-
-    // ------------------------------- wiring -------------------------------
-    function wireDropzone(zone, input, onFile) {
-      zone.addEventListener('click', () => input.click());
-      input.addEventListener('change', (e) => onFile(e.target.files[0]));
-      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('dragover'); });
-      zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
-      zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('dragover'); onFile(e.dataTransfer.files[0]); });
-    }
-
-    document.addEventListener('dragover', (e) => e.preventDefault());
-    document.addEventListener('drop', (e) => e.preventDefault());
-
-    async function init() {
-      try {
-        encoder = new PrintableBinary({ map: await loadCharacterMap() });
-      } catch (error) {
-        console.error(error);
-        showError('Failed to load character map. Encoding/decoding is disabled.');
-        return;
-      }
-
-      tabEncode.addEventListener('click', () => setMode('encode'));
-      tabDecode.addEventListener('click', () => setMode('decode'));
-
-      wireDropzone(encodeDropzone, fileInput, handleEncodeFile);
-      wireDropzone(decodeDropzone, decodeFileInput, handleDecodeFile);
-
-      // re-encode when the format radio changes (if a file was already chosen)
-      const refresh = () => sourceFile && handleEncodeFile(sourceFile);
-      document.querySelectorAll('input[name="encfmt"]').forEach(r => r.addEventListener('change', refresh));
-      $('rawInput').addEventListener('change', refresh);
-      $('encodePreserve').addEventListener('input', refresh);
-
-      decodeInput.addEventListener('input', () => {
-        reading++;
-        wire = null;
-        decodeBtn.disabled = decClearBtn.disabled = !decodeInput.value;
-        decDownloadBtn.disabled = true; delete decDownloadBtn.payload;
-        metaPanel.classList.remove('visible'); decStats.textContent = '';
-      });
-      for (const control of [$('decodeMode'), $('strictDecode')]) {
-        control.addEventListener('change', () => { if (!decodeBtn.disabled) doDecode(); });
-      }
-      $('decodePreserve').addEventListener('input', () => { if (!decodeBtn.disabled) doDecode(); });
-      decodeBtn.addEventListener('click', doDecode);
-
-      encCopyBtn.addEventListener('click', async () => {
-        try {
-          const t = encCopyBtn.payload ?? encOutput.value;
-          if (!t) { showError('No encoded text available to copy.'); return; }
-          await navigator.clipboard.writeText(t);
-          const o = encCopyBtn.textContent; encCopyBtn.textContent = '✓ Copied!';
-          setTimeout(() => { encCopyBtn.textContent = o; }, 2000);
-        } catch { showError('Failed to copy to clipboard'); }
-      });
-
-      encDownloadBtn.addEventListener('click', () => {
-        const p = encDownloadBtn.payload;
-        if (!p) { showError('No data available to download yet.'); return; }
-        triggerDownload(p.bytes, p.filename, p.mime);
-      });
-      decDownloadBtn.addEventListener('click', () => {
-        const p = decDownloadBtn.payload;
-        if (!p) { showError('Nothing decoded to download yet.'); return; }
-        triggerDownload(p.bytes, p.filename, p.mime);
-      });
-
-      encClearBtn.addEventListener('click', () => {
-        encoding++;
-        sourceFile = null;
-        encOutput.value = ''; encOutput.placeholder = 'Encoded output will appear here…';
-        encStats.textContent = ''; fileInfo.classList.remove('visible'); fileInput.value = '';
-        encCopyBtn.disabled = true; encDownloadBtn.disabled = true; encClearBtn.disabled = true;
-        delete encCopyBtn.payload; delete encDownloadBtn.payload;
-      });
-      decClearBtn.addEventListener('click', clearDecode);
-    }
-
-    init();
-  </script>
-</body>
-</html>
+      const source = document.getElementById('job').textContent;
+      // Chromium rejects blob module workers from file: pages. Keep the
+      // script self-contained; user input only travels through postMessage.
+      const worker = new Worker('data:text/javascript;charset=utf-8,'+encodeURIComponent(source),{type:'module'});
+      const timer = setTimeout(() => fail('Worker time limit exceeded. Try a smaller input.'),kind==='lab'?10000:300000);
+      workers.set(id,{worker,timer});
+      worker.onerror = event => fail(event.message || 'Worker unavailable. Try the local CLI.');
+      worker.onmessageerror = () => fail('Unreadable worker response.');
+      worker.onmessage = ({data:reply}) => {
+        if (workers.get(id)?.worker !== worker) return;
+        if (reply?.kind==='progress') return emit({kind:'progress',id,percent:reply.percent});
+        if (reply?.kind==='preview') return emit({kind:'preview',id,text:reply.text});
+        stop(id);
+        if (reply?.kind==='error') return fail(reply.text);
+        if (reply?.kind!=='done' || !(reply.bytes instanceof Uint8Array)) return fail('Invalid worker result.');
+        if (kind==='file') outputs.set(id,reply);
+        emit({kind:'done',id,size:reply.bytes.length,text:reply.text,detail:reply.detail,
+          info:reply.info,code:kind==='lab'?reply.code:0,recovered:kind==='lab'?reply.recovered:''});
+      };
+      worker.postMessage(data);
+    } catch (error) { fail('Cannot start worker: '+error.message); }
+  }
+  app.ports.send.subscribe(request);
+  window.addEventListener('pagehide', e => {
+    if (e.persisted) return;
+    events.abort();
+    app.ports.send.unsubscribe(request);
+    for (const id of workers.keys()) stop(id);
+    outputs.clear();
+    files.clear();
+  },{signal});
+  return emit;
+}
+const map = JSON.parse(document.getElementById('map').textContent);
+connect(Elm.Files.init({node:document.getElementById('work'),flags:location.hash}),map);
+</script>
+</body></html>

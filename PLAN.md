@@ -2,6 +2,12 @@
 
 History is in [docs/PLAN_LOG.md](docs/PLAN_LOG.md); decisions and current build evidence are in [docs/plan_context/current-work.md](docs/plan_context/current-work.md).
 
+## Web frontend
+
+- [x] Convert the byte lab to Elm using the pinned LineEditor v1 at e847b17. Verify the real WASM result, mid-line submission, history, paste, deletion and painted cursor through a resize. (impact: 5, exposure: 10, upfront: 6, carrying: 4, id: 01a294e5fe8f79bd861671e2928ef2a0, done: 2026-12-21T13:22:09.067182390-05:00)
+- [x] Convert the file converter to Elm with offline checks, preserve the JS codec, fix scrolled terminal selection and check both Pages routes locally. (impact: 5, exposure: 10, upfront: 5, carrying: 3, id: 01a294f3a5137d0aa447c46dd7e9f680, done: 2026-12-21T13:22:10.345969664-05:00)
+- [x] Adopt the corrected shared Ghostty renderer at 9bc6368 and verify the focus-aware 500 ms pulse at five painted phases, blur, reduced motion and scrolled drag. (impact: 5, exposure: 10, upfront: 3, carrying: 2, id: 01a295bd159670cb87866454e41f0a33, done: 2026-12-21T13:22:09.704756396-05:00)
+
 ## Feature parity
 
 - [x] Enforce shared textual v1, tags, strict validation and recovery across packaged CLI, browser, ABI and library surfaces, including reusable LuaJIT operations and omission controls. (impact: 10, exposure: 10, upfront: 9, carrying: 5, context: docs/plan_context/current-work.md, done: 2026-12-18T12:00:38.097616251-05:00, id: 01a28a0bbac176b18c886bca0531c791)

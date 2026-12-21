@@ -33,38 +33,8 @@
 <div class="console"><div class="line"><span class="lights" aria-hidden="true">● ● ●</span>CLI / stdout</div><pre>@@CONSOLE@@</pre></div>
 </div>
 <section id="lab" aria-labelledby="lab-title">
-<div class="line"><h2 id="lab-title">Byte lab</h2><span id="status" role="status">Static example</span></div>
-<small>Bytewise key · source hex / glyph / type</small>
-<div class="strip" id="cells" aria-label="Source hex and corresponding bytewise glyphs"></div>
-<p id="fallback">The example above works without scripts. The interactive lab needs WebAssembly, workers and JavaScript.</p>
-<div id="live" hidden>
-<form id="editor" autocomplete="off">
-<div class="inputs">
-<div class="line"><label for="hex">Input / hex</label><button id="reset" type="reset">Reset</button></div>
-<textarea id="hex" spellcheck="false" rows="2" aria-describedby="limit">48 69 00 22 5c ff 0a</textarea>
-<small id="limit">Enter pairs of hex digits, up to 256 bytes.</small>
-<div class="samples"><button type="button" id="binary">Mixed bytes</button><button type="button" id="cjk">CJK log</button><button type="button" id="url">Path + URL</button></div>
-<div class="choices">
-<label>Mode<select id="mode"><option value="bytes">Bytewise</option><option value="tag">Textual · tagged</option><option value="text">Textual · untagged</option></select></label>
-<label>Preserve <code>-P</code><input id="keep" placeholder="e.g. :/\" maxlength="95" spellcheck="false"></label>
-</div>
-<button id="run" type="submit">Run round trip <span>→</span></button>
-</div>
-<div class="result">
-<div class="line"><label for="wire">Printable UTF-8</label><span id="size"></span></div>
-<textarea id="wire" rows="2" readonly spellcheck="false"></textarea>
-<small>Strict decode / recovered hex</small>
-<pre id="decoded"></pre>
-<small>Repeat in Bash • stdout only</small>
-<pre id="commands"></pre>
-</div>
-</form>
-<p id="feedback" role="alert"></p>
-<div class="shell" id="shell" hidden>
-<div class="line"><b>Ghostty / hex prompt</b><span>Local WASM</span></div>
-<p>Type hex pairs, then Enter. Try <code>41 00 ff</code>. This is a byte prompt, not a shell. Use the editor above for longer inputs.</p>
-<div id="tty"></div></div>
-</div>
+<div id="work"><h2 id="lab-title">Byte lab</h2>
+<p id="fallback">The example above works without scripts. The interactive lab needs WebAssembly, workers and JavaScript.</p></div>
 </section>
 <section id="modes">
 <span class="kicker">02 / Reading the result</span>
@@ -81,13 +51,14 @@
 <details><summary>Run locally and compare performance</summary>
 <p>From the repository, run <code>nix run . -- --help</code>. The default command uses Zig. The lab runs the packaged C CLI as WebAssembly in a disposable worker. Each command gets in-memory standard streams, not access to disk or a server. Reset cancels the worker. Encoding is not encryption.</p>
 <p>@@EVIDENCE@@</p></details>
-<details><summary>Runtime and licenses</summary><p>PrintableBinary, ghostty-web 0.4.0 and Ghostty.</p><pre>@@LICENSE@@</pre></details>
+<details><summary>Runtime and licenses</summary><p>PrintableBinary, ghostty-web 0.4.0, Ghostty, LineEditor v1 and Elm packages.</p><pre>@@LICENSE@@</pre></details>
 </section>
 </main>
-<footer><a href="./">Convert files in the browser →</a><a href="@@REPO@@/blob/yolo/README_IMPLEMENTATIONS.md">CLI and library reference ↗</a></footer>
+<footer><a href="./">Convert files in the browser →</a><a href="@@REPO@@/blob/yolo/README_IMPLEMENTATIONS.md">CLI and library reference ↗</a>@@CREDIT@@</footer>
 <script type="application/json" id="map">@@MAP@@</script>
 <script type="application/octet-stream" id="module">@@WASM@@</script>
 <script type="text/plain" id="job">@@JOB@@</script>
 <script>@@GHOSTTY@@</script>
+<script id="elm">@@ELM@@</script>
 <script>@@APP@@</script>
 </body></html>

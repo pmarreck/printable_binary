@@ -214,7 +214,11 @@ retained generations, runtime dependencies, and verification limits.
 
 The [byte lab](https://pmarreck.github.io/printable_binary/README.html#lab) runs the C CLI as WebAssembly in your browser. Edit up to 256 bytes of hex, try a multilingual log or preserve punctuation with `-P`, then compare the recovered bytes and copy the equivalent Bash pipeline. The Ghostty prompt accepts hex pairs, not shell commands.
 
-To check the published guide locally, run `nix build .#guide --out-link result-guide` and compare `result-guide/README.html` with the checked-in `README.html`. The build uses this introduction, CLI example and benchmark citation. Run `node guide/browser.mjs` with Chromium on PATH to exercise the page, including its static fallback.
+Edit hex in the prompt with the arrow keys, Home, End, Delete and Backspace. Up and Down recall earlier commands and restore the draft. Paste inserts text without submitting it. Press Enter to run the entire line, including the part after the cursor.
+
+Choose **Single CLI command** to try an argument list like `["-d","--strict"]` with hex input `c2 b7`. Arguments go directly to the CLI, without a shell. Use the output hex to inspect bytes that cannot be displayed as UTF-8.
+
+Run `nix build .#guide --out-link result-guide` to check both Elm applications offline and regenerate `README.html` and `index.html`. The guide uses this introduction, CLI example and benchmark citation. The full suite compares both published files with the build. Run `node guide/browser.mjs` with Chromium on PATH to exercise both pages and their static fallbacks.
 
 For files larger than a lab sample, use the separate file converter:
 
@@ -230,9 +234,9 @@ For files larger than a lab sample, use the separate file converter:
     under its original name.
 - Large outputs skip the textarea to avoid browser jank — use the Copy/Download
   buttons, which reuse the exact bytes the CLI and Node implementations produce.
-- To hack locally, serve the repo root over HTTP (any static file server) and open
-  `index.html` — the ES-module import and character-map fetch need `http://`, not
-  `file://`; no build step required.
+- Open `index.html#encode` or `index.html#decode`. The converter bundles the same
+  codec as the Node library and the character map. Files stay in a local worker.
+  Browsers may require HTTPS or localhost for clipboard access.
 
 ### File Container (`.pbf.json`)
 
